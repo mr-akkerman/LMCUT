@@ -1,0 +1,30 @@
+// Merge the Rust-advertised MCP catalog with the TS single-source tables into the
+// catalog the MCP host advertises via ListTools / ListResources. The TS table is the
+// source of truth for any tool it lists: ts mutations + all 6 motif defs come from TS
+// (motifToolDefs.ts). Dedup is BY NAME — any Rust tool whose name is also in the TS
+// def set is dropped and re-added from TS; everything else stays Rust-sourced. Dedup is
+// robust to route — a tool's def side and execution side may disagree (see
+// motifToolDefs.ts). The result is an exact, duplicate-free union by construction.
+
+import type { ToolAnnotations } from '../state/mcp-commands.js'
+
+export interface CatalogTool { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: ToolAnnotations }
+export interface ResourceDef { uri: string; name?: string; description?: string; mimeType?: string }
+
+export function mergeMcpCatalog(
+  rustTools: ReadonlyArray<{ name: string } & Partial<CatalogTool>>,
+  tsDefs: ReadonlyArray<{ name: string; description: string; inputSchema: Record<string, unknown>; annotations?: ToolAnnotations }>,
+): CatalogTool[] {
+  const tsNames = new Set(tsDefs.map((d) => d.name))
+  const rustKept = rustTools.filter((t) => !tsNames.has(t.name))
+  return [...rustKept, ...tsDefs.map((d) => ({ name: d.name, description: d.description, inputSchema: d.inputSchema, ...(d.annotations ? { annotations: d.annotations } : {}) }))]
+}
+
+export function mergeMcpResources(
+  rustResources: ReadonlyArray<{ uri: string } & Partial<ResourceDef>>,
+  tsResources: ReadonlyArray<{ uri: string } & Partial<ResourceDef>>,
+): ResourceDef[] {
+  const tsUris = new Set(tsResources.map((r) => r.uri))
+  const rustKept = rustResources.filter((r) => !tsUris.has(r.uri))
+  return [...rustKept, ...tsResources]
+}

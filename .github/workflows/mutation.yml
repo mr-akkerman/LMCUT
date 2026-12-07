@@ -1,0 +1,89 @@
+name: mutation
+
+# Mutation testing is a slow, PERIODIC quality gate — never a per-PR gate. It
+# mutates the state mutation/validation code (validate.ts + the move/trim
+# mutations, per stryker.config.mjs) and confirms the property-based test net
+# actually KILLS the mutants. Runs weekly and on manual dispatch only. A drop
+# below the break threshold (stryker.config.mjs `thresholds.break`) fails the
+# run, surfacing a real coverage regression.
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+
+# Read-only: this workflow builds + runs tests, never writes repo contents.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stryker:
+    # Mutation runs are long (a dry-run of the full suite + per-mutant covering
+    # tests across hundreds of mutants); cap well under the 6h default.
+    timeout-minutes: 60
+    # OS-independent: the mutated code is pure-TS state logic. One leg (Linux) is
+    # enough. Standalone cargo tests run separately in electron-ci on every OS
+    # with test-noop; this job loads the production addon through Vitest.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+
+    steps:
+      # persist-credentials: false — nothing here talks to the remote after
+      # checkout, so the token has no reason to stay in .git/config.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      # npm ci at the workspace root: the root package-lock.json covers all
+      # workspaces (there is no apps/desktop/package-lock.json). .npmrc sets
+      # ignore-scripts=true, so no lifecycle script or pre/post hook runs here —
+      # whatever the build needs is an explicit step below. No electron:install:
+      # the vitest suite never loads Electron (see vitest.config.ts), so unlike
+      # electron-ci this job needs no Electron binary.
+      - name: Install dependencies
+        working-directory: .
+        run: npm ci
+
+      # The vitest suite imports the napi addon (@lmcut/core), and testSetup.ts
+      # loads the eval wasm before every test file. Nothing here delivers either
+      # implicitly: hooks are off under ignore-scripts, and `stryker run` drives
+      # vitest through its own runner rather than `npm test`, so that script's
+      # build:wasm prefix never fires either.
+      #
+      # This job has no LGPL ffmpeg tree and no libclang, so it declines the decode
+      # addon — a component the vitest suite only ever loads opportunistically —
+      # and therefore cannot publish: the electron-ci legs own that key.
+      - uses: ./.github/actions/rust-artifacts
+        with:
+          decode: false
+          save: false
+
+      # LMCUT_PBT_RUNS=30 shrinks the property-based tests' fast-check runs for
+      # the mutation pass (every mutant re-runs its covering tests; fewer runs
+      # keeps the matrix tractable while staying broad enough to kill mutants).
+      # The mutation score (and the break threshold) live in stryker.config.mjs.
+      - name: Mutation tests (Stryker)
+        env:
+          LMCUT_PBT_RUNS: '30'
+        run: npm run pbt:stryker
+
+      # Keep the HTML/JSON mutation report for inspection (gitignored locally,
+      # uploaded here). if: always() so a threshold failure still publishes it.
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          retention-days: 14
+          path: apps/desktop/reports/mutation/**

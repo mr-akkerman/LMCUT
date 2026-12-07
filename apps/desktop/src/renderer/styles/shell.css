@@ -1,0 +1,1820 @@
+/* The two-mode shell (ADR 0169): the header's mode switch and project name,
+   Screening's fixed layout and Editing's. */
+
+.shell-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(2 * var(--ui-px));
+  gap: calc(2 * var(--ui-px));
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+}
+
+.shell-mode-button {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(8 * var(--ui-px));
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted-foreground);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-label);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.shell-mode-button:hover {
+  color: var(--foreground);
+}
+
+.shell-mode-button[aria-pressed="true"] {
+  background: var(--surface-raised);
+  color: var(--foreground);
+}
+
+.shell-mode-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.shell-project-name {
+  min-width: 0;
+  max-width: calc(220 * var(--ui-px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  color: var(--muted-foreground);
+}
+
+/* The header's agent pill rides the right group, centred against the
+   stretch-aligned caption buttons. */
+.app-header .agent-pill {
+  align-self: center;
+  max-width: calc(280 * var(--ui-px));
+}
+
+/* The shell's own header items give way first (app/useHeaderSqueeze.ts):
+   the project name, then the switch labels — the switch keeps its icons and
+   accessible names — then, with the brand, the pill's brief and step. */
+.app-header[data-squeeze~="name"] .shell-project-name,
+.app-header[data-squeeze~="modes"] .shell-mode-label,
+.app-header[data-squeeze~="brand"] :is(.agent-pill-brief, .agent-pill-brief-status, .agent-pill-step) {
+  display: none;
+}
+
+.app-header[data-squeeze~="tight"] .shell-mode-button {
+  padding-inline: calc(4 * var(--ui-px));
+}
+
+/* Screening: player over the lane strip, the column on the right. Same black
+   well and --card islands as Editing. */
+.screening-shell {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(360 * var(--ui-px));
+  /* The lane strip's row is set inline from its zone (`ScreeningMode.tsx`). */
+  grid-template-rows: minmax(0, 1fr) auto calc(236 * var(--ui-px));
+  grid-template-areas:
+    "player column"
+    "split  column"
+    "lanes  column";
+  column-gap: calc(6 * var(--ui-px));
+  background: #000;
+}
+
+.screening-player {
+  grid-area: player;
+  position: relative;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.screening-player .video-surface {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* The film's timecode under the frame (`shell/ScreeningTimecode.tsx`):
+   where the playhead is, then the film's length. */
+.screening-timecode {
+  margin: 0;
+  padding: calc(3 * var(--ui-px)) calc(10 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+  text-align: center;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.screening-timecode-current {
+  color: var(--foreground);
+}
+
+.screening-empty {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(16 * var(--ui-px));
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.screening-empty-title {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--font-size-label);
+}
+
+.screening-empty-hint {
+  margin: 0 0 calc(4 * var(--ui-px));
+  font-size: var(--font-size-caption);
+}
+
+/* The splitter's row: its 6px are the gap between the player and the strip. */
+.screening-lanes-splitter {
+  grid-area: split;
+  display: grid;
+}
+
+.screening-lanes {
+  grid-area: lanes;
+  min-height: 0;
+  min-width: 0;
+  background: var(--card);
+}
+
+/* The lane strip (`shell/ScreeningLanes.tsx`): row names on the left, the
+   rows over the whole film on the right. Rows: ruler, Markers, Briefs, Edit,
+   Changes. The playheads and the selected range run the body's full height
+   and take no pointer; marks and the body do. */
+.screening-lane-strip {
+  --lane-ruler: calc(26 * var(--ui-px));
+  --lane-markers: calc(10 * var(--ui-px));
+  --lane-briefs: calc(36 * var(--ui-px));
+  --lane-film: calc(44 * var(--ui-px));
+  --lane-audio: calc(26 * var(--ui-px));
+  --lane-changes: calc(24 * var(--ui-px));
+  /* A taller strip gives its room to the film most, then the sound and the
+     briefs; the ruler and markers stay put. */
+  --lane-rows: var(--lane-ruler) var(--lane-markers) minmax(var(--lane-briefs), 1.2fr)
+    minmax(var(--lane-film), 3fr) minmax(var(--lane-audio), 1.4fr) minmax(var(--lane-changes), 0.8fr);
+  --lane-a-roll: #8b5cf6;
+  --lane-b-roll: #2dd4bf;
+  --lane-audio-a: #94a3b8;
+  --lane-audio-b: #f59e0b;
+  --lane-caption: #e5e7eb;
+  height: 100%;
+  display: grid;
+  grid-template-columns: calc(96 * var(--ui-px)) minmax(0, 1fr);
+  padding: calc(4 * var(--ui-px)) calc(12 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+  user-select: none;
+}
+
+.screening-lane-heads {
+  display: grid;
+  grid-template-rows: var(--lane-rows);
+  align-items: center;
+  padding-left: calc(10 * var(--ui-px));
+  color: var(--muted-foreground);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-micro);
+}
+
+.screening-lane-head {
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--ui-px));
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.screening-lane-head svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+/* The markers row is a thin strip: its name would not fit, its flags speak. */
+.screening-lane-heads > .screening-lane-head:nth-child(2) {
+  visibility: hidden;
+}
+
+.screening-lane-body {
+  position: relative;
+  display: grid;
+  grid-template-rows: var(--lane-rows);
+  cursor: crosshair;
+}
+
+.screening-ruler {
+  position: relative;
+  overflow: hidden;
+  cursor: col-resize;
+}
+
+.screening-ruler-tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px; /* fixed-px: time-axis tick weight */
+  height: calc(4 * var(--ui-px));
+  background: var(--border-on-dark);
+}
+
+.screening-ruler-tick.is-major {
+  height: calc(9 * var(--ui-px));
+  background: var(--border-on-dark-strong);
+}
+
+.screening-ruler-label {
+  position: absolute;
+  bottom: calc(10 * var(--ui-px));
+  left: 0;
+  transform: translateX(-50%);
+  color: var(--muted-foreground);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-size-micro);
+  white-space: nowrap;
+}
+
+/* The rows sit on one rounded panel under the ruler, divided by hairlines. */
+.screening-lane-row {
+  position: relative;
+  background: color-mix(in srgb, var(--foreground) 2.5%, transparent);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.screening-lane-markers {
+  border-top: 1px solid var(--border-soft);
+  border-radius: calc(6 * var(--ui-px)) calc(6 * var(--ui-px)) 0 0;
+}
+
+.screening-lane-changes {
+  border-bottom: 0;
+  border-radius: 0 0 calc(6 * var(--ui-px)) calc(6 * var(--ui-px));
+}
+
+/* The Film row of a film with no clip yet: says so in place of the clips. */
+.screening-lane-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-left: calc(10 * var(--ui-px));
+  color: var(--muted-foreground);
+  font-size: var(--font-size-micro);
+  pointer-events: none;
+}
+
+/* A marker in its own authored colour: a flag at its frame, or a bar across
+   its range. Read-only, so the only states are hover and focus. */
+.screening-lane-marker {
+  --lane-marker-hue: var(--muted-foreground);
+  position: absolute;
+  top: calc(1 * var(--ui-px));
+  bottom: calc(1 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.screening-lane-marker.is-mark {
+  width: calc(10 * var(--ui-px));
+}
+
+.screening-lane-marker.is-mark::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1.5px; /* fixed-px: marker line weight */
+  background: var(--lane-marker-hue);
+}
+
+.screening-lane-marker.is-mark::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 1px; /* fixed-px: the flag hangs off its pole */
+  width: calc(7 * var(--ui-px));
+  height: calc(5 * var(--ui-px));
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  background: var(--lane-marker-hue);
+}
+
+.screening-lane-marker.is-span {
+  min-width: calc(4 * var(--ui-px));
+  border-radius: calc(2 * var(--ui-px));
+  background: color-mix(in srgb, var(--lane-marker-hue) 45%, transparent);
+  box-shadow: inset 0 0 0 1px var(--lane-marker-hue); /* fixed-px: hairline */
+}
+
+.screening-lane-marker:hover {
+  outline: 1px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 1px;
+  z-index: 2;
+}
+
+.screening-lane-marker:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  z-index: 2;
+}
+
+/* A brief is the user's, so its marks take the accent, as the player's pins
+   do: a numbered pin on a stem at a point, a bracket across a range with its
+   number and words on it. An agent tack takes its kind's hue: a question the
+   agent's, an issue the warning's, a note a quiet grey. */
+.screening-lane-brief,
+.screening-lane-tack {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.screening-lane-brief.is-mark {
+  top: calc(4 * var(--ui-px));
+  bottom: 0;
+  width: calc(22 * var(--ui-px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.screening-lane-brief-pin {
+  display: grid;
+  place-items: center;
+  width: calc(20 * var(--ui-px));
+  height: calc(20 * var(--ui-px));
+  flex: none;
+  border-radius: 50% 50% 50% 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 calc(2 * var(--ui-px)) calc(6 * var(--ui-px)) rgba(0, 0, 0, 0.45);
+}
+
+/* The stem from the pin down to its frame. */
+.screening-lane-brief.is-mark::after {
+  content: "";
+  flex: 1;
+  width: 2px; /* fixed-px: stem weight */
+  min-height: calc(4 * var(--ui-px));
+  background: linear-gradient(var(--primary), color-mix(in srgb, var(--primary) 10%, transparent));
+}
+
+.screening-lane-brief.is-span {
+  top: 0;
+  bottom: 0;
+  min-width: calc(8 * var(--ui-px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The bracket: a line across the span with an end tick at each side. */
+.screening-lane-brief.is-span::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: calc(10 * var(--ui-px));
+  transform: translateY(-50%);
+  border-left: 2px solid var(--primary); /* fixed-px: bracket weight */
+  border-right: 2px solid var(--primary); /* fixed-px: bracket weight */
+  background: linear-gradient(var(--primary), var(--primary)) center / 100% 2px no-repeat; /* fixed-px: hairline rule */
+}
+
+.screening-lane-brief-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--ui-px));
+  max-width: calc(100% - 8 * var(--ui-px));
+  min-width: 0;
+  height: calc(20 * var(--ui-px));
+  padding: 0 calc(8 * var(--ui-px));
+  border-radius: calc(6 * var(--ui-px));
+  background: color-mix(in srgb, var(--primary) 85%, #000);
+  color: var(--primary-foreground);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.screening-lane-brief-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screening-lane-tack {
+  --lane-tack-hue: var(--agent-presence);
+  top: calc(8 * var(--ui-px));
+  height: calc(20 * var(--ui-px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(6 * var(--ui-px));
+  background: var(--lane-tack-hue);
+  color: var(--review-foreground);
+}
+
+.screening-lane-tack.kind-issue { --lane-tack-hue: var(--warning); }
+.screening-lane-tack.kind-note { --lane-tack-hue: var(--muted-foreground); }
+
+.screening-lane-tack.is-mark {
+  min-width: calc(20 * var(--ui-px));
+  transform: translateX(-50%);
+  border-radius: 50%;
+}
+
+.screening-lane-tack.is-span {
+  min-width: calc(6 * var(--ui-px));
+  justify-content: flex-start;
+  padding: 0 calc(5 * var(--ui-px));
+  overflow: hidden;
+  background: color-mix(in srgb, var(--lane-tack-hue) 30%, transparent);
+  box-shadow: inset 0 0 0 1px var(--lane-tack-hue); /* fixed-px: hairline */
+  color: var(--foreground);
+}
+
+/* Selected (a lane press, its card or row): a solid ring, raised over the
+   rest. Hovered (the pointer or the keyboard focus on its card or row): a
+   thinner ring in its hue, so it never reads as the selection. */
+.screening-lane-brief[aria-pressed="true"] :is(.screening-lane-brief-pin, .screening-lane-brief-chip),
+.screening-lane-tack[data-selected],
+.screening-lane-change[data-selected] {
+  outline: 2px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 1px;
+}
+
+.screening-lane-brief[aria-pressed="true"],
+.screening-lane-tack[data-selected],
+.screening-lane-change[data-selected] {
+  z-index: 2;
+}
+
+.screening-lane-brief[data-hovered]:not([aria-pressed="true"]) :is(.screening-lane-brief-pin, .screening-lane-brief-chip) {
+  outline: 1px solid var(--primary); /* fixed-px: ring */
+  outline-offset: 2px;
+}
+
+.screening-lane-tack[data-hovered]:not([data-selected]) {
+  outline: 1px solid var(--lane-tack-hue); /* fixed-px: ring */
+  outline-offset: 2px;
+  z-index: 2;
+}
+
+.screening-lane-change[data-hovered]:not([data-selected]) {
+  outline: 1px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 1px;
+  z-index: 2;
+}
+
+.screening-lane-brief:focus-visible,
+.screening-lane-tack:focus-visible,
+.screening-lane-change:focus-visible {
+  outline: none;
+  z-index: 2;
+}
+
+.screening-lane-brief:focus-visible :is(.screening-lane-brief-pin, .screening-lane-brief-chip),
+.screening-lane-tack:focus-visible,
+.screening-lane-change:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* A clip as a card: its frames or waveform, a stripe in its track role's hue
+   along the top and its name under the frames. Neighbours keep a hairline gap,
+   so a cut reads as a cut. */
+.screening-lane-clip {
+  --lane-role: var(--muted-foreground);
+  position: absolute;
+  top: calc(6 * var(--ui-px));
+  bottom: calc(6 * var(--ui-px));
+  min-width: 1px; /* fixed-px: hairline */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: calc(5 * var(--ui-px));
+  background: #1b1d21;
+  box-shadow:
+    inset 0 2px 0 var(--lane-role), /* fixed-px: the role stripe */
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06), /* fixed-px: hairline */
+    0 0 0 1px #0b0d10; /* fixed-px: the cut between neighbours */
+}
+
+.screening-lane-clip[data-role="a-roll"] { --lane-role: var(--lane-a-roll); }
+.screening-lane-clip[data-role="b-roll"] { --lane-role: var(--lane-b-roll); z-index: 1; }
+.screening-lane-clip[data-role="audio-a"] { --lane-role: var(--lane-audio-a); }
+.screening-lane-clip[data-role="audio-b"] { --lane-role: var(--lane-audio-b); }
+.screening-lane-clip[data-role="caption"] { --lane-role: var(--lane-caption); }
+
+.screening-lane-clip-media {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.screening-lane-clip-name {
+  flex: none;
+  height: calc(16 * var(--ui-px));
+  padding: 0 calc(6 * var(--ui-px));
+  display: flex;
+  align-items: center;
+  color: var(--foreground);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+/* A sound card is its waveform, tinted in its role's hue, with its name laid
+   over the left end. */
+.screening-lane-audio .screening-lane-clip {
+  top: calc(4 * var(--ui-px));
+  bottom: calc(4 * var(--ui-px));
+  background: color-mix(in srgb, var(--lane-role) 14%, #121418);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lane-role) 45%, transparent); /* fixed-px: hairline */
+}
+
+.screening-lane-audio .screening-lane-clip-name {
+  position: absolute;
+  inset: 0 auto auto 0;
+  height: calc(12 * var(--ui-px));
+  margin-top: calc(1 * var(--ui-px));
+  max-width: 100%;
+  background: none;
+  color: var(--lane-role);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.screening-lane-audio .screening-lane-clip-media {
+  opacity: 0.85;
+}
+
+/* The review diff's ranges as pills in the review hues, named in words where
+   they are wide enough; a removal's baseline footprint is dashed, so what now
+   sits there stays readable. */
+.screening-lane-change {
+  --lane-change-hue: var(--muted-foreground);
+  position: absolute;
+  top: 50%;
+  height: calc(16 * var(--ui-px));
+  transform: translateY(-50%);
+  min-width: calc(6 * var(--ui-px));
+  padding: 0 calc(6 * var(--ui-px));
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--lane-change-hue) 70%, transparent); /* fixed-px: hairline */
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lane-change-hue) 16%, transparent);
+  color: var(--lane-change-hue);
+  cursor: pointer;
+}
+
+.screening-lane-change.is-added { --lane-change-hue: var(--review-added); }
+.screening-lane-change.is-modified { --lane-change-hue: var(--review-modified); }
+.screening-lane-change.is-removed { --lane-change-hue: var(--review-removed); }
+
+.screening-lane-change-word {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* A pill a few px wide is a thin target: the press reaches it from a little
+   around it. A wider pill leaves the row around it to a range drag. */
+.screening-lane-change.is-narrow {
+  padding: 0;
+  overflow: visible;
+}
+
+.screening-lane-change.is-narrow::before {
+  content: "";
+  position: absolute;
+  inset: calc(-3 * var(--ui-px)) calc(-2 * var(--ui-px));
+}
+
+.screening-lane-change.is-historical {
+  border-style: dashed;
+  background: transparent;
+  opacity: 0.8;
+}
+
+/* The dragged range: a red veil over every row, edged in the accent. */
+.screening-lane-range {
+  position: absolute;
+  top: var(--lane-ruler);
+  bottom: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  box-shadow:
+    inset 1px 0 0 var(--primary), /* fixed-px: edge */
+    inset -1px 0 0 var(--primary); /* fixed-px: edge */
+  z-index: 2;
+}
+
+/* Over the ruler at the range's middle: the range's two actions. */
+.screening-lane-range-bar-anchor {
+  position: absolute;
+  top: 0;
+  height: var(--lane-ruler);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.screening-lane-range-bar-anchor[data-edge="start"] { justify-content: flex-start; }
+.screening-lane-range-bar-anchor[data-edge="end"] { justify-content: flex-end; }
+
+.screening-lane-range-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+  padding: calc(2 * var(--ui-px));
+  border-radius: calc(7 * var(--ui-px));
+  background: var(--popover);
+  border: 1px solid var(--border); /* fixed-px: hairline */
+  box-shadow: var(--shadow-menu);
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: default;
+}
+
+.screening-lane-range-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  padding: 0 calc(8 * var(--ui-px));
+  border: 0;
+  border-radius: calc(5 * var(--ui-px));
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.screening-lane-range-bar button:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+.screening-lane-range-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.screening-lane-range-bar button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.screening-lane-range-bar-dot {
+  color: var(--muted-foreground);
+}
+
+/* The user's playhead: a white line through every row, its timecode in a
+   bubble over the ruler. The agent's: a dashed line in its hue with its name
+   on a tag. */
+.screening-lane-playhead,
+.screening-lane-agent {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px; /* fixed-px: playhead line weight */
+  margin-left: -1px; /* fixed-px: centres the line on its frame */
+  pointer-events: none;
+  z-index: 4;
+}
+
+.screening-lane-playhead {
+  background: var(--foreground);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.55); /* fixed-px: hairline */
+}
+
+.screening-lane-playhead-tc {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: calc(2 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: calc(5 * var(--ui-px));
+  background: var(--foreground);
+  color: var(--background);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 calc(2 * var(--ui-px)) calc(6 * var(--ui-px)) rgba(0, 0, 0, 0.5);
+}
+
+.screening-lane-playhead-tc[data-edge="start"] { left: 0; transform: none; }
+.screening-lane-playhead-tc[data-edge="end"] { left: auto; right: 0; transform: none; }
+
+.screening-lane-agent .agent-playhead-line {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: auto;
+  background: repeating-linear-gradient(var(--agent-presence) 0 4px, transparent 4px 7px); /* fixed-px: dash pattern */
+}
+
+.screening-lane-agent-tag {
+  position: absolute;
+  top: calc(var(--lane-ruler) - 2 * var(--ui-px));
+  left: 50%;
+  transform: translate(-50%, -100%);
+  padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: calc(5 * var(--ui-px));
+  background: color-mix(in srgb, var(--agent-presence) 25%, #121418);
+  border: 1px solid var(--agent-presence); /* fixed-px: hairline */
+  color: var(--agent-presence);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.screening-lane-agent[data-state="viewing"] {
+  opacity: 0.6;
+}
+
+.screening-lane-agent-span {
+  position: absolute;
+  top: var(--lane-ruler);
+  bottom: 0;
+  pointer-events: none;
+}
+
+.screening-lane-agent-span[data-state="viewing"] {
+  opacity: 0.5;
+}
+
+.screening-column {
+  grid-area: column;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+
+.screening-tabs {
+  display: flex;
+  gap: calc(2 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.screening-tab {
+  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-label);
+  cursor: pointer;
+}
+
+.screening-tab[aria-selected="true"] {
+  color: var(--foreground);
+  border-bottom-color: var(--ring);
+}
+
+.screening-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.screening-tabpanel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The "no agent connected" card over Briefs and Versions
+   (`agent/AgentConnectHint.tsx`): fixed height, the tab's list scrolls under. */
+.screening-connect {
+  flex: none;
+  background: var(--muted);
+}
+
+/* Brief marks on Screening's player (`preview/BriefMarks.tsx`). The overlay
+   takes no pointer; the pins and the badge do. A brief is the user's, so its
+   marks take the accent; a hollow pin is a point not yet written. */
+.brief-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.brief-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(20 * var(--ui-px));
+  height: calc(20 * var(--ui-px));
+  margin: calc(-10 * var(--ui-px)) 0 0 calc(-10 * var(--ui-px));
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid var(--primary-foreground); /* fixed-px: ring */
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow-menu);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.brief-pin[aria-pressed="true"] {
+  outline: 2px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 2px;
+}
+
+.brief-pin:focus-visible,
+.brief-marks-here-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.brief-pin-pending {
+  background: transparent;
+  border-color: var(--primary);
+  border-style: dashed;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); /* fixed-px: hairline */
+  pointer-events: none;
+  cursor: default;
+}
+
+.brief-marks-here {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.brief-marks-here-list {
+  position: absolute;
+  right: calc(6 * var(--ui-px));
+  top: calc(6 * var(--ui-px));
+  display: flex;
+  gap: calc(3 * var(--ui-px));
+  padding: calc(3 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--popover) 85%, transparent);
+  box-shadow: var(--shadow-menu);
+  pointer-events: auto;
+}
+
+.brief-marks-here-item {
+  min-width: calc(18 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  padding: 0 calc(4 * var(--ui-px));
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.brief-marks-here-item[aria-pressed="true"] {
+  outline: 2px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 1px;
+}
+
+/* "+ Brief" in the lane strip's corner (`ScreeningLanes.tsx`): the new-brief
+   popover hangs from it. */
+.screening-new-brief {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  height: calc(16 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.screening-new-brief:hover {
+  background: var(--accent);
+}
+
+.screening-new-brief:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+  box-shadow: var(--focus-ring);
+}
+
+/* The new-brief popover (`shell/BriefComposer.tsx`). */
+.brief-composer {
+  width: min(calc(340 * var(--ui-px)), calc(100vw - calc(24 * var(--ui-px))));
+  max-height: var(--available-height);
+  overflow-y: auto;
+  padding: calc(12 * var(--ui-px));
+}
+
+.brief-composer-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+}
+
+/* Waiting for the click on the frame (BriefComposer.tsx): the text and Copy
+   step out, so the popover sinks toward its anchor and leaves the picture
+   clear. Cancel and the (disabled) Place keep the row and say what is next. */
+.brief-composer-body[data-picking] :is(.brief-composer-text, .brief-composer-actions > :nth-child(2)) {
+  display: none;
+}
+
+.brief-composer-title {
+  margin: 0;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+}
+
+.brief-composer-anchors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: calc(4 * var(--ui-px));
+}
+
+.brief-composer-anchor {
+  padding: calc(5 * var(--ui-px)) calc(7 * var(--ui-px));
+  gap: calc(6 * var(--ui-px));
+}
+
+.brief-composer-text {
+  resize: vertical;
+  min-height: calc(56 * var(--ui-px));
+}
+
+.brief-composer-error,
+.brief-composer-note {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.brief-composer-error {
+  color: var(--destructive);
+}
+
+.brief-composer-note {
+  color: var(--muted-foreground);
+}
+
+.brief-composer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(4 * var(--ui-px));
+}
+
+/* Screening's Briefs tab (`shell/BriefColumn.tsx`). A brief is the user's,
+   so its number takes the accent as its pin does; agent text (a question, a
+   reply) takes the agent-presence violet, so it never reads as the user's. */
+.brief-column {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: calc(8 * var(--ui-px));
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+}
+
+.brief-column-empty {
+  padding: calc(24 * var(--ui-px)) calc(16 * var(--ui-px));
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.brief-column-empty-title {
+  margin: 0 0 calc(4 * var(--ui-px));
+  color: var(--foreground);
+  font-size: var(--font-size-label);
+}
+
+.brief-column-empty-hint {
+  margin: 0;
+  font-size: var(--font-size-caption);
+}
+
+.brief-card {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(8 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+.brief-card.is-question {
+  border-color: color-mix(in srgb, var(--agent-presence) 45%, var(--border-soft));
+}
+
+/* Its lane mark under the pointer or the keyboard focus: a tint, never the
+   selection's ring. */
+.brief-card[data-hovered] {
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background));
+}
+
+.brief-card[data-selected] {
+  border-color: var(--ring);
+}
+
+.brief-card-head {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brief-card-head:focus-visible,
+.brief-card-answer:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-control);
+}
+
+.brief-card-number {
+  flex: none;
+  min-width: calc(18 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  padding: 0 calc(4 * var(--ui-px));
+  display: grid;
+  place-items: center;
+  border-radius: calc(9 * var(--ui-px));
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+}
+
+.brief-card-number.is-question {
+  background: var(--agent-presence);
+  color: var(--review-foreground);
+}
+
+.brief-card-status {
+  flex: none;
+  padding: calc(1 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: var(--radius-control);
+  background: var(--muted);
+  font-size: var(--font-size-caption);
+}
+
+.brief-card-status[data-status="done"] {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.brief-card-status[data-status="question"],
+.brief-card-status[data-status="taken"] {
+  background: color-mix(in srgb, var(--agent-presence) 30%, transparent);
+}
+
+.brief-card-status[data-status="closed"] {
+  color: var(--muted-foreground);
+}
+
+.brief-card-place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.brief-card-place.is-lost {
+  color: var(--destructive);
+}
+
+.brief-card-text,
+.brief-card-reply-text {
+  margin: 0;
+  font-size: var(--font-size-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.brief-card[data-status="closed"] .brief-card-text {
+  color: var(--muted-foreground);
+}
+
+.brief-card-origin,
+.brief-card-note,
+.brief-card-error,
+.brief-card-stale {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+
+.brief-card-origin,
+.brief-card-note {
+  color: var(--muted-foreground);
+}
+
+.brief-card-error {
+  color: var(--destructive);
+  user-select: text;
+}
+
+.brief-card-reply {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--ui-px));
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  border-left: 2px solid var(--agent-presence); /* fixed-px: the agent text's rule */
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--agent-presence) 10%, transparent);
+}
+
+.brief-card-reply-by {
+  margin: 0;
+  color: var(--agent-presence);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+}
+
+.brief-card-question-label {
+  font-weight: 500;
+}
+
+.brief-card-stale {
+  color: var(--muted-foreground);
+  font-style: italic;
+}
+
+.brief-card-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+}
+
+.brief-card-answer {
+  padding: 0 calc(4 * var(--ui-px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+}
+
+.brief-card-editor {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+}
+
+.brief-card-input {
+  resize: vertical;
+  min-height: calc(56 * var(--ui-px));
+}
+
+.brief-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(2 * var(--ui-px));
+}
+
+/* Approve and Revert (`ReviewActions`): above the card's other actions, set
+   off from them by a rule, since they settle the agent's work. */
+.brief-card-review {
+  padding-top: calc(4 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+.brief-card-review-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(2 * var(--ui-px));
+}
+
+.brief-card-review-note .brief-card-error {
+  align-self: stretch;
+}
+
+/* The user's own history entries a revert through history takes along. */
+.brief-revert-discarded {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: calc(160 * var(--ui-px));
+  overflow-y: auto;
+  font-size: var(--font-size-caption);
+}
+
+.brief-revert-discarded li {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) 0;
+}
+
+.brief-revert-discarded time {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Screening's Versions tab (`shell/VersionsColumn.tsx`): the checkpoints,
+   newest first, in the brief column's card shape. */
+.versions-column {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.versions-header {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(8 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+}
+
+.versions-note {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+}
+
+.versions-locked,
+.versions-done {
+  margin: calc(6 * var(--ui-px)) calc(8 * var(--ui-px)) 0;
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+}
+
+.versions-locked {
+  color: var(--agent-presence);
+}
+
+.versions-done {
+  color: var(--muted-foreground);
+}
+
+.versions-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: calc(8 * var(--ui-px));
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--ui-px));
+}
+
+.versions-empty {
+  padding: calc(24 * var(--ui-px)) calc(16 * var(--ui-px));
+  text-align: center;
+  color: var(--muted-foreground);
+}
+
+.versions-empty-title {
+  margin: 0 0 calc(4 * var(--ui-px));
+  color: var(--foreground);
+  font-size: var(--font-size-label);
+}
+
+.versions-empty-hint {
+  margin: 0;
+  font-size: var(--font-size-caption);
+}
+
+.version-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: calc(8 * var(--ui-px));
+  row-gap: calc(3 * var(--ui-px));
+  padding: calc(8 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  background: var(--background);
+}
+
+/* An agent's checkpoint takes the agent-presence rule, as agent text does in
+   the brief column. */
+.version-row[data-author="agent"] {
+  border-color: color-mix(in srgb, var(--agent-presence) 45%, var(--border-soft));
+}
+
+.version-label {
+  grid-column: 1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+}
+
+.version-meta {
+  grid-column: 1;
+  margin: 0;
+  display: flex;
+  gap: calc(6 * var(--ui-px));
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.version-actions {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.version-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--font-size-caption);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+/* Editing's fixed layout (`shell/EditingMode.tsx`): the preview and the
+   inspector over the timeline, splitters between them. Row and column sizes
+   are set inline from shell.json; the same black well as Screening. */
+.editing-shell {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: #000;
+}
+
+/* A zone a maximised one covers (`shell/editingZones.ts`): still mounted, so
+   the preview keeps its player and the timeline its scroll, but out of the
+   grid. */
+.editing-shell [data-zone-hidden] {
+  display: none;
+}
+
+.editing-top {
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.editing-zone {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  background: var(--card);
+}
+
+/* A zone root is a focus region (ADR 0041): focused on almost every click, so
+   no ring; `tabindex="-1"` keeps it out of the Tab order. */
+.editing-zone:focus,
+.editing-zone:focus-visible {
+  outline: none;
+}
+
+.editing-zone > .preview {
+  width: 100%;
+  height: 100%;
+}
+
+.editing-zone-scroll {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.editing-inspector {
+  animation: editing-inspector-in var(--transition-fast);
+}
+
+@keyframes editing-inspector-in {
+  from { transform: translateX(calc(24 * var(--ui-px))); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editing-inspector { animation: none; }
+}
+
+/* The left drawer (`shell/EditingDrawer.tsx`): the tab rail, which stays when
+   the drawer collapses, and the open tab's panel. The rail's width is
+   `DRAWER_RAIL_WIDTH` in editingLayoutModel.ts. */
+.editing-drawer-rail {
+  width: calc(36 * var(--ui-px));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(4 * var(--ui-px)) 0;
+  background: var(--card);
+  border-right: 1px solid var(--border-soft);
+}
+
+.editing-drawer-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.editing-drawer-tab,
+.editing-drawer-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28 * var(--ui-px));
+  height: calc(28 * var(--ui-px));
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.editing-drawer-tab:hover,
+.editing-drawer-toggle:hover {
+  color: var(--foreground);
+}
+
+.editing-drawer-tab[aria-selected="true"] {
+  background: var(--surface-raised);
+  color: var(--foreground);
+  box-shadow: inset 2px 0 0 var(--ring);
+}
+
+.editing-drawer-tab:focus-visible,
+.editing-drawer-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.editing-drawer-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.editing-drawer-title {
+  margin: 0;
+  flex: 0 0 auto;
+  padding: calc(6 * var(--ui-px)) calc(8 * var(--ui-px));
+  border-bottom: 1px solid var(--border-soft);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-label);
+  font-weight: normal;
+  color: var(--muted-foreground);
+}
+
+.editing-drawer-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.editing-drawer-body.editing-zone-scroll {
+  display: block;
+}
+
+.editing-drawer-body > .media-pool,
+.editing-drawer-body > .history-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.editing-timeline {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The timeline zone's header strip: the composition tabs at the left, the
+   selection bar (`shell/SelectionBar.tsx`) at the right. Always there and one
+   height, so selecting a clip or opening a Group never moves the tracks. */
+.editing-timeline-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  gap: calc(4 * var(--ui-px));
+  min-height: calc(28 * var(--ui-px));
+  padding: 0 calc(4 * var(--ui-px));
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.selection-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+  margin-left: auto;
+}
+
+.selection-bar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(24 * var(--ui-px));
+  height: calc(24 * var(--ui-px));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.selection-bar-button:hover:not(:disabled),
+.selection-bar-button[data-popup-open] {
+  background: var(--surface-raised);
+}
+
+.selection-bar-button:disabled {
+  color: var(--muted-foreground);
+  cursor: default;
+}
+
+.selection-bar-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.editing-timeline > .timeline {
+  flex: 1 1 auto;
+}
+
+.editing-splitter {
+  position: relative;
+  background: #000;
+  touch-action: none;
+}
+
+.editing-splitter.is-x {
+  width: calc(6 * var(--ui-px));
+  cursor: col-resize;
+}
+
+.editing-splitter.is-y {
+  height: calc(6 * var(--ui-px));
+  cursor: row-resize;
+}
+
+.editing-splitter:hover,
+.editing-splitter:focus-visible {
+  background: var(--border-soft);
+  outline: none;
+}
+
+/* Takes what the selection bar leaves and scrolls past it. */
+.editing-composition-tabs {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: flex-end;
+  gap: calc(2 * var(--ui-px));
+  padding-top: calc(2 * var(--ui-px));
+  overflow-x: auto;
+}
+
+.editing-composition-tab {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  color: var(--muted-foreground);
+}
+
+.editing-composition-tab[data-active="true"] {
+  background: var(--surface-raised);
+  color: var(--foreground);
+}
+
+.editing-composition-tab-name,
+.editing-composition-tab-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: var(--font-size-label);
+  padding: calc(2 * var(--ui-px)) calc(6 * var(--ui-px));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.editing-composition-tab-close {
+  display: inline-flex;
+  padding: calc(2 * var(--ui-px));
+}
+
+.editing-composition-tab-name:focus-visible,
+.editing-composition-tab-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The transport row grows a fourth cell for the tools and the palette. */
+.preview-transport.has-tools {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+}
+
+.editing-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+}
+
+.editing-tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+}
+
+.preview-transport .editing-tool {
+  border-radius: var(--radius-control);
+}
+
+.preview-transport .editing-tool[aria-checked="true"] {
+  background: var(--surface-raised);
+  color: var(--foreground);
+}
+
+.preview-transport .editing-tool:focus-visible,
+.preview-transport .editing-palette:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.preview-transport .editing-palette {
+  width: auto;
+  gap: calc(4 * var(--ui-px));
+  padding: 0 calc(8 * var(--ui-px));
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+}
+
+.editing-palette-key {
+  font-family: inherit;
+  font-size: var(--font-size-caption);
+}
+
+/* The Briefs row of Editing's timeline (`timeline/BriefLane.tsx`): the same
+   marks as Screening's Briefs row, on the timeline's own axis. */
+.timeline-brief {
+  position: absolute;
+  padding: 0 calc(3 * var(--ui-px));
+  border: 0;
+  border-radius: 2px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: var(--font-size-fine);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.timeline-brief.is-mark {
+  min-width: calc(13 * var(--ui-px));
+  transform: translateX(-50%);
+}
+
+.timeline-brief.is-span {
+  min-width: calc(6 * var(--ui-px));
+  text-align: left;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--primary); /* fixed-px: hairline */
+}
+
+.timeline-brief[aria-pressed="true"] {
+  outline: 2px solid var(--foreground); /* fixed-px: ring */
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.timeline-brief:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Sits at the pending point's top right; the frame loop moves it with the
+   point. */
+.brief-pin-pending-remove {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: calc(-24 * var(--ui-px)) 0 0 calc(6 * var(--ui-px));
+  width: calc(18 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: var(--shadow-menu);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.brief-pin-pending-remove svg {
+  width: calc(12 * var(--ui-px));
+  height: calc(12 * var(--ui-px));
+}
+
+.brief-pin-pending-remove:hover {
+  background: var(--destructive);
+  color: var(--primary-foreground);
+}
+
+.brief-pin-pending-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}

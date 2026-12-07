@@ -1,0 +1,313 @@
+
+
+.separator {
+  display: inline-block;
+  width: calc(1 * var(--ui-px));
+  height: calc(18 * var(--ui-px));
+  background: var(--accent);
+  margin: 0 calc(4 * var(--ui-px));
+}
+
+.error {
+  color: var(--destructive);
+  font-size: var(--font-size-body);
+  margin-left: auto;
+}
+
+.ping {
+  /* A failed health check can be long; it ellipsizes (the full text is its
+     title) rather than push the caption buttons off the bar. */
+  min-width: 0;
+  max-width: calc(220 * var(--ui-px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  color: var(--muted-foreground);
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--ui-px));
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--app-chrome-gap);
+  /* Let the caption buttons stretch to the header's full height. */
+  align-self: stretch;
+}
+
+/* "Copy link for the agent" (`shell/AgentLinkButton.tsx`): the one way to
+   hand the agent the open project, so it reads as an action, labelled and in
+   the accent, on .locale-toggle's height so the bar keeps its size. */
+.header-agent-link {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--ui-px));
+  background: color-mix(in oklab, var(--primary) 16%, transparent);
+  border: 1px solid color-mix(in oklab, var(--primary) 55%, transparent);
+  color: var(--foreground);
+  padding: calc(3 * var(--ui-px)) calc(9 * var(--ui-px));
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  border-radius: var(--radius-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.header-agent-link svg {
+  color: var(--primary);
+}
+
+.header-agent-link:hover {
+  background: color-mix(in oklab, var(--primary) 28%, transparent);
+}
+
+.header-agent-link[data-copied] {
+  border-color: var(--primary);
+}
+
+.header-agent-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Header search entry — a <button> skinned as an input box (same skin
+   variables as .app-input). The auto left margin pushes it against the
+   right header group, inside the space between the left (brand + menus)
+   and right (locale + window controls) groups, so it can never overlap
+   the menus. */
+.header-search {
+  margin-left: auto;
+  /* The same bar rhythm .header-right spaces its own items by. */
+  margin-right: var(--app-chrome-gap);
+  min-width: max-content;
+  display: flex;
+  align-items: center;
+  gap: calc(7 * var(--ui-px));
+  width: var(--header-search-width);
+  max-width: 100%;
+  padding: calc(4 * var(--ui-px)) calc(10 * var(--ui-px));
+  font-family: inherit;
+  font-size: var(--font-size-body);
+  color: var(--muted-foreground);
+  background: var(--card);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.header-search:hover {
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.header-search:focus-visible {
+  outline: none;
+  border-color: var(--ring);
+}
+
+.header-search-label {
+  flex: 1;
+  min-width: max-content;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.header-search-kbd {
+  flex-shrink: 0;
+  font-family: inherit;
+  font-size: var(--font-size-micro);
+  opacity: 0.6;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: calc(1 * var(--ui-px)) calc(5 * var(--ui-px));
+}
+
+/* What the header gives up when its items do not fit on one line, in the
+   order app/useHeaderSqueeze.ts takes the steps (it measures; nothing here
+   guesses a width). Menus, search text and caption buttons stay usable
+   throughout. The locale button keeps its globe, accessible name and tooltip
+   until the last step, when Settings keeps the language. */
+.app-header[data-squeeze~="brand"] :is(.app-brand h1, .locale-toggle-label, .header-search-kbd, .header-agent-link-label) {
+  display: none;
+}
+
+.app-header[data-squeeze~="brand"] .header-left {
+  gap: calc(8 * var(--ui-px));
+}
+
+.app-header[data-squeeze~="brand"] .menu-trigger {
+  padding-inline: calc(6 * var(--ui-px));
+}
+
+/* The chevrons only decorate, the labels stay. */
+.app-header[data-squeeze~="chevrons"] .menu-trigger .menu-chevron {
+  display: none;
+}
+
+/* At the last step "Copy link for the agent" stays in the palette. */
+.app-header[data-squeeze~="tight"] :is(.locale-toggle, .header-agent-link) {
+  display: none;
+}
+
+.app-header[data-squeeze~="tight"] .header-left {
+  gap: calc(6 * var(--ui-px));
+}
+
+.app-header[data-squeeze~="tight"] .menu-trigger {
+  padding-inline: calc(4 * var(--ui-px));
+}
+
+/* Past the last step nothing else gives way, so the left group clips at its
+   end instead of the bar overflowing: the right group, which carries the
+   caption buttons on Windows and Linux, stays inside the window. */
+.app-header[data-squeeze~="tight"] .header-left {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.standalone-row.level-error .row-body {
+  color: var(--destructive);
+}
+
+.standalone-row.level-warn .row-body {
+  color: var(--color-amber-400);
+}
+
+.op-row.status-error {
+  border-left-color: var(--destructive);
+}
+
+.op-row.status-running {
+  border-left-color: var(--brand-bright);
+}
+
+/* Restore-divider row — short marker showing where the rolled-back
+   window ends. Pre-restore rows in that window are pruned upstream
+   in buildRows(); only this divider + the target checkpoint pin
+   stay visible across the boundary. */
+.restore-divider-row {
+  background: rgba(148, 163, 184, 0.06);
+  border-left-color: var(--color-slate-400);
+  color: var(--color-slate-400);
+  font-style: italic;
+}
+
+.restore-divider-row .row-icon {
+  color: var(--color-slate-400);
+}
+
+.placeholder {
+  font-size: var(--font-size-body);
+  color: var(--color-gray-500);
+}
+
+.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Standard visually-hidden helper for aria-live regions; not present
+   elsewhere in styles.css. */
+.sr-only {
+  position: absolute;
+  width: calc(1 * var(--ui-px));
+  height: calc(1 * var(--ui-px));
+  padding: 0;
+  margin: calc(-1 * var(--ui-px));
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* About dialog (Help menu) — three tiers on the settings-panel chrome:
+   brand hero → info band → action. Separation comes from the info tier's
+   full-bleed background band (the .settings-card idiom), NOT an inset
+   divider line — a padded-in line clashes with the dialog header's
+   full-width border. Sections own their padding; the root adds none. */
+.about-dialog {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+  color: var(--foreground);
+  font-size: var(--font-size-body);
+}
+
+/* Hero: logo + name + version read as ONE unit (tight internal gap). */
+.about-hero {
+  padding: calc(24 * var(--ui-px)) calc(24 * var(--ui-px)) calc(18 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--ui-px));
+}
+
+.about-logo {
+  width: calc(56 * var(--ui-px));
+  height: calc(56 * var(--ui-px));
+  margin-bottom: calc(8 * var(--ui-px));
+}
+
+.about-name {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  font-weight: 600;
+}
+
+.about-version {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+/* Info tier: author / license / notices / repo link as one full-width band. */
+.about-info {
+  background: var(--card);
+  padding: calc(12 * var(--ui-px)) calc(24 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4 * var(--ui-px));
+}
+
+.about-meta {
+  margin: 0;
+  color: var(--muted-foreground);
+}
+
+/* Link-styled buttons (About dialog: repo address + the inline license /
+   notices links). Opens via shell:open, not an anchor — the renderer has no
+   navigation. Underlined at rest: hover-only underlining read as plain text. */
+.about-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--brand-bright);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.about-link:hover {
+  color: var(--brand-ink);
+}
+
+.about-actions {
+  padding: calc(12 * var(--ui-px)) calc(24 * var(--ui-px)) calc(16 * var(--ui-px));
+  display: flex;
+  justify-content: center;
+}
+
+/* Help → Check for Updates: the message-and-actions dialog width the other
+   small confirm dialogs use. Compound selector: misc.css is imported before
+   settings.css, so a lone .update-dialog would lose to .settings-panel. */
+.settings-panel.update-dialog {
+  width: min(var(--dialog-width-prompt), calc(100vw - calc(32 * var(--ui-px))));
+}

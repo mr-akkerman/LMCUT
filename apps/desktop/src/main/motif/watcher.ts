@@ -1,0 +1,74 @@
+// Motif file watch: a recursive fs.watch on the user-Motif root. Any disk
+// change — external-editor saves included — coalesces through a quiet-window
+// debounce into ONE onChange call. The caller (index.ts) refreshes the actor
+// catalog + emits motifs:changed; the renderer resync pipeline does the rest.
+// Deliberately NO per-file dispatch (the resync is a full idempotent refresh)
+// and NO filtering of the app's own writes (install/delete/amend emit
+// motifs:changed themselves; the debounced duplicate is harmless).
+// The debounce is unit-tested independently of the OS watch.
+import { mkdirSync, realpathSync, watch, type FSWatcher } from 'node:fs'
+
+/** Quiet window (ms): after a change, wait until this long passes with no
+ *  further event, then fire once. Absorbs editor write bursts + multi-file writes. */
+export const DEBOUNCE_QUIET_MS = 400
+
+/** Coalesce raw watch events into one onChange after a quiet window. Split from
+ *  spawnMotifWatcher so the debounce is testable with fake timers (no OS watch). */
+export class Debouncer {
+  private timer: ReturnType<typeof setTimeout> | null = null
+  constructor(private readonly quietMs: number, private readonly onChange: () => void) {}
+  /** Signal a raw change; resets the quiet window. */
+  signal(): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => { this.timer = null; this.onChange() }, this.quietMs)
+  }
+  /** Cancel any pending fire (used on close). */
+  cancel(): void {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null }
+  }
+}
+
+export interface MotifWatcher { close(): void }
+
+/** Attach a recursive watcher at `root` (created if missing — a first boot has
+ *  no user Motifs yet, but the watcher must still attach) and fire `onChange`
+ *  once per debounced burst. Errors are forwarded as change signals too: a
+ *  watch error means "something may have changed that we missed" — a spurious
+ *  resync is harmless, a missed one isn't.
+ *
+ *  Recursive watch is supported on the ship targets (Windows/macOS); on Linux
+ *  dev it throws, so fall back to a shallow watch on the root (top-level
+ *  <id>/ dirs still fire). The e2e gate is local-only on a ship target. */
+export function spawnMotifWatcher(root: string, onChange: () => void, linkedRoots:()=>string[]=()=>[]): MotifWatcher {
+  mkdirSync(root, { recursive: true })
+  // Watch the canonical long-name path, not the spelling the caller holds.
+  // Windows reports events under the long name, and libuv (1.52+, so Node
+  // 24.20+ and Electron 44+) asserts that every reported path starts with the
+  // directory it was handed: an 8.3 short-name root (`C:\Users\RUNNER~1\...`,
+  // which is what os.tmpdir() yields on GitHub's Windows runners) fails that
+  // check — an assert-abort of the whole process on Node builds, mangled
+  // relative paths on Electron's assert-free build. realpathSync.native is the
+  // one fs API that returns the long name.
+  let canonical = root
+  try { canonical = realpathSync.native(root) } catch { /* the given spelling still watches */ }
+  const deb = new Debouncer(DEBOUNCE_QUIET_MS, onChange)
+  let watcher: FSWatcher
+  try {
+    watcher = watch(canonical, { recursive: true })
+  } catch {
+    watcher = watch(canonical)
+  }
+  watcher.on('change', () => deb.signal())
+  watcher.on('error', () => deb.signal())
+  const linked=new Map<string,FSWatcher>()
+  const refresh=()=>{
+    const roots=new Set(linkedRoots())
+    for(const [dir,watcher] of linked)if(!roots.has(dir)){watcher.close();linked.delete(dir)}
+    for(const dir of roots)if(!linked.has(dir)){
+      try{const watcher=watch(dir,{recursive:true},()=>deb.signal());watcher.on('error',()=>{watcher.close();linked.delete(dir);deb.signal()});linked.set(dir,watcher);deb.signal()}
+      catch{deb.signal()}
+    }
+  }
+  const timer=setInterval(refresh,1000);timer.unref();refresh()
+  return { close() { clearInterval(timer);deb.cancel();watcher.close();for(const w of linked.values())w.close() } }
+}

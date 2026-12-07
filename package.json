@@ -1,0 +1,41 @@
+{
+  "name": "lmcut",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Electron desktop video editor with an MCP tool surface for external AI agents",
+  "author": "mr-akkerman (https://github.com/mr-akkerman)",
+  "homepage": "https://github.com/mr-akkerman/lmcut",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mr-akkerman/lmcut.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mr-akkerman/lmcut/issues"
+  },
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "version:release": "node apps/desktop/scripts/release.mjs version",
+    "bootstrap": "npm --workspace apps/desktop run bootstrap",
+    "dev": "npm --workspace apps/desktop run dev",
+    "build": "npm --workspace apps/desktop run build",
+    "check": "npm --workspace apps/desktop run check --",
+    "typecheck": "npm --workspace apps/desktop run typecheck",
+    "test": "npm --workspace apps/desktop run test --",
+    "test:scripts": "npm --workspace apps/desktop run test:scripts",
+    "e2e": "npm --workspace apps/desktop run e2e --",
+    "build:e2e": "npm --workspace apps/desktop run build:e2e",
+    "package": "npm --workspace apps/desktop run package",
+    "knip": "npx --yes knip"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "^6.17.1"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

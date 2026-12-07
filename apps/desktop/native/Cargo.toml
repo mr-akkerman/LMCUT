@@ -1,0 +1,175 @@
+# The napi crate is the workspace root; members: the dependency-light
+# `lmcut-eval` leaf, offline `lmcut-conversion` (native + wasm32), and optional `lmcut-native-decode`
+# component addon (the only ffmpeg-next consumer — see decode/Cargo.toml).
+[workspace]
+members = ["eval", "conversion", "decode", "reaper"]
+
+[package]
+name = "lmcut"
+version = "0.0.0"
+edition = "2021"
+description = "LMCut desktop app"
+license = "MIT"
+authors = ["LMCut"]
+publish = false
+rust-version = "1.88"
+
+[lib]
+name = "lmcut_lib"
+crate-type = ["cdylib", "rlib"]
+
+[build-dependencies]
+napi-build = "2"
+
+[dependencies]
+# Shared "WYSIWYG math" leaf (snap algorithm, keyframe eval, envelope, role
+# gate). One source of truth; the renderer consumes the same crate compiled to
+# wasm32. `serde` gives the leaf's `Interpolation` its wire shape so the napi
+# `Keyframe<T>` stays Serialize/Deserialize. `Rational` (which also needs
+# schemars, forbidden in the leaf) stays in state/time.rs.
+lmcut-eval = { path = "eval", features = ["serde"] }
+# The reaper's protocol and process identity (src/ffmpeg/guard.rs). Its binary
+# ships beside this addon on macOS and Linux and ends our ffmpeg children when
+# the app dies; see reaper/src/lib.rs.
+lmcut-reaper = { path = "reaper" }
+
+# napi-rs: LMCut's domain core is exposed to Electron as a native addon.
+# `dyn-symbols` is a NAPI-RS v3 DEFAULT: the addon resolves the host's `napi_*`
+# entry points via dynamic lookup at load time rather than baking them in as hard
+# import records. It was dropped when defaults were switched off (2026-06-17)
+# without recording that direct symbol linking was intentional; restoring it
+# realigns the production addon with upstream guidance. It is a production
+# symbol-resolution policy, NOT a test shim — see the `test-noop` feature below
+# and docs/notes/napi-rs-multiplatform-testing.md.
+napi = { version = "3", default-features = false, features = ["napi6", "tokio_rt", "dyn-symbols"] }
+napi-derive = "3"
+
+# Async + serialization
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs", "io-util", "signal", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = "1"
+
+# Domain primitives
+imbl = { version = "7", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+blake3 = "1"
+chrono = { version = "0.4", default-features = false, features = ["serde", "clock"] }
+parking_lot = "0.12"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+# Workspace copies land under NFC-normalized names (jobs/import.rs): macOS
+# hands out NFD filenames, and an NFD name that survives a byte-preserving
+# transfer looks identical to the recorded NFC path_rel yet never matches it.
+unicode-normalization = "0.1"
+
+# Errors / logs
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# `regex` is used by the status/log redactor (`logs::redact`) to strip
+# api-key/bearer-token patterns from `details` payloads.
+regex = "1"
+
+# Media, network, and encoding
+ffmpeg-sidecar = "2"
+# LANDMINE — not used directly: it only turns on `static` for the copy that
+# ffmpeg-sidecar's download feature pulls in. Without it lzma-sys asks
+# pkg-config for the host's liblzma, which adds `-L /usr/lib/<triple>` to the
+# Linux link. The glibc 2.17 cross toolchain's ld then meets the host's newer
+# libm (a `.relr.dyn` section it cannot read) and the link fails. It also
+# would tie the addon to a host library above the glibc floor. Built from
+# source, liblzma goes through the same sysroot compiler as the other C deps.
+xz2 = { version = "0.1", features = ["static"] }
+# The MCP core is transport-free — the HTTP/streamable server lives in the
+# Electron main process (see `src/mcp/` + `docs/mcp.md`) — so there is
+# deliberately no rmcp/axum/tokio-stream dependency here. The wire types in
+# `src/mcp/wire.rs` serialize to the exact JSON the `@modelcontextprotocol/sdk`
+# low-level Server expects.
+# Base64-encodes media bytes (JPG thumbnails, peaks file) into the media://*
+# resources' blob field. Pinned for direct use.
+base64 = "0.23"
+# HTTP client for Whisper / Deepgram / future cloud providers. Pin rustls
+# explicitly to avoid pulling in a native-tls stack (single TLS backend).
+reqwest = { version = "0.13", default-features = false, features = ["json", "multipart", "rustls", "stream"] }
+# The cloud-provider traits (`Transcriber`, `Synthesizer`) need `dyn`-compatible
+# async methods. Native async-fn-in-trait isn't dyn-safe yet on stable;
+# `async-trait` is the standard workaround and is what keeps "add Deepgram in a
+# single file" true.
+async-trait = "0.1"
+# Export/conformance helpers use temp files for streamed media slices and
+# decoded-frame probes. RAII drop on `NamedTempFile` cleans temps automatically.
+tempfile = "3"
+# `content_extract_archive` (ADR 0039): app-managed content downloads
+# arrive as .tar.bz2 (sherpa-onnx publishes no zips) or .tar.gz (the Linux
+# whisper.cpp and llama.cpp builds), and extraction runs here as stateless
+# compute — native bzip2 decodes a 234 MB archive in seconds where a JS decoder
+# would take an order of magnitude longer. `tar` was already in the dependency
+# graph transitively; `tar::Archive::unpack` is also the path-traversal guard
+# (entries escaping the destination are refused) AND what carries entry modes
+# and symlinks across, which the Linux runtimes need to start at all.
+tar = "0.4"
+bzip2 = "0.6"
+flate2 = "1"
+# Motif frame cache (ADR 0078): level 1 with the content checksum,
+# which is also the frame's only integrity check.
+zstd = { version = "0.13", default-features = false }
+# `commands::compare_fixture_frame` SSIM-compares an actual PNG
+# (from `extract_video_frame`) against a committed baseline. We use
+# `image-compare`'s `rgb_similarity_structure` with `MSSIMSimple` —
+# returns a score in [0, 1] where 1.0 is pixel-identical. License is
+# MIT (`dssim-core`'s AGPL-3.0 is incompatible with what this app may
+# eventually ship under, so we pick the friendlier alternative even
+# though the algorithm is the same family). `image` (MIT/Apache-2.0)
+# decodes the PNG bytes; both libs together add ~150 KB to the binary.
+image = { version = "0.25", default-features = false, features = ["png"] }
+image-compare = "0.5"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Graphics_Direct3D", "Win32_Storage_FileSystem",
+  "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+  "Win32_System_Threading", "Win32_System_JobObjects",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+insta = { version = "1", features = ["json", "yaml"] }
+proptest = "1"
+
+# All four subsystem features are enabled, always, so they ARE the default set.
+# `napi:build` (see apps/desktop/package.json) therefore passes NO `--features`
+# flag — it builds `default`, the single source of truth for the production
+# feature union. The only consumer that deviates is `cargo test`, which ADDS
+# `test-noop` (below) on top of the defaults; keep no second copy of this list.
+[features]
+default = ["jobs", "export", "mcp", "speech"]
+jobs = []        # import/proxy/conform/thumbnails/waveform + io::probe + ffmpeg
+export = ["jobs"]  # video export + IPC videosink; needs jobs for enqueue_conform/io::probe
+speech = ["jobs"]  # transcription/TTS; needs jobs for the ffmpeg command builder
+mcp = []         # MCP server
+
+# test-noop: NAPI-RS's official Cargo-test compilation mode (TEST-ONLY, never in
+# `napi:build`). A `cargo test` binary is a standalone executable, not a
+# Node/Electron host, so the `#[napi]` exports' direct `napi_*` imports have no
+# provider — fatal on Linux, whose loader resolves imports at startup. Enabling
+# `napi/noop` + `napi-derive/noop` stubs those wrappers to no-ops so the domain
+# logic under them links and runs identically on all three runners, replacing the
+# old Linux skip + macOS `-undefined dynamic_lookup` link hack. Exported wrappers
+# vanish under noop, so this also produces expected `dead_code` warnings.
+# See docs/notes/napi-rs-multiplatform-testing.md.
+test-noop = ["napi/noop", "napi-derive/noop"]
+
+# opt-level 1 keeps dev-build transport throughput honest; release was never affected.
+# (see memory feedback_rust_optlevel_monomorphization: generics monomorphize at the caller's opt-level).
+[profile.dev]
+opt-level = 1
+
+# Dependencies build without debug info in dev. Their .pdb files dominated
+# target/debug (measured ~194 GB, almost entirely dependency debug info).
+# `package."*"` applies to dependencies only, so lmcut/lmcut_lib keep the
+# [profile.dev] defaults above and stay fully debuggable (line/var backtraces).
+[profile.dev.package."*"]
+debug = false

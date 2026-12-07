@@ -1,0 +1,141 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ProjectSummary } from "../ipc";
+import { registerRevealTrack } from "../state/navigation";
+import { useProjectStore } from "../state/projectStore";
+import { playheadTimeUs, setPlayheadTimeUs } from "../state/playheadStore";
+import {
+  clearLayerSelection,
+  currentSelection,
+  primaryLayerIdOf,
+} from "../state/selectionStore";
+import { revealAffected } from "./historyLinkage";
+import { summaryFixture } from "../testing/summaryFixture";
+
+/// Two tracks, two layers. Only the fields the linkage touches need to be
+/// realistic.
+function fixtureSummary(layerIds: string[] = ["l1", "l2"]): ProjectSummary {
+  return summaryFixture({
+    project_id: "p1",
+    name: "fixture",
+    media: [],
+    history: { cursor: 0, len: 0, can_undo: false, can_redo: false },
+    audio_roles: [],
+    root: {
+      width: 1920,
+      height: 1080,
+      fps_num: 30,
+      fps_den: 1,
+      duration_pinned: false,
+      fps_locked: false,
+      duration_us: 10_000_000,
+      tracks: [
+      {
+        id: "t1",
+        kind: "Video",
+        label: "A-Roll",
+        enabled: true,
+        locked: false,
+        muted: false,
+        solo: false,
+        role: "a-roll",
+        transient: false,
+        layers: layerIds.map((id, i) => ({
+          id,
+          label: null,
+          t_start_us: i * 1_000_000,
+          t_end_us: (i + 1) * 1_000_000,
+          kind: "Color",
+          color_hint: "",
+          enabled: true,
+          locked: false,
+          effects: [],
+          params: {
+            kind: "Color",
+            color: { mode: "Static", value: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 1920,
+            height: 1080,
+          },
+        })),
+      },
+      {
+        id: "t2",
+        kind: "Video",
+        label: null,
+        enabled: true,
+        locked: false,
+        muted: false,
+        solo: false,
+        role: null,
+        transient: false,
+        layers: [],
+      },
+    ],
+      markers: [],
+      links: [],
+    },
+  }) as unknown as ProjectSummary;
+}
+
+beforeEach(() => {
+  useProjectStore.getState().apply(fixtureSummary());
+  clearLayerSelection();
+  setPlayheadTimeUs(4_000_000);
+  vi.clearAllMocks();
+});
+
+describe("revealAffected", () => {
+  it("selects + reveals the first resolvable Layer WITHOUT seeking", () => {
+    const reveal = vi.fn();
+    const un = registerRevealTrack(reveal);
+    expect(
+      revealAffected([
+        { kind: "Marker", id: "m9" },
+        { kind: "Layer", id: "l2" },
+      ]),
+    ).toBe(true);
+    expect(reveal).toHaveBeenCalledWith("t1", "l2");
+    // The playhead is the user's observation point: a history jump changes
+    // what is ON the timeline, not which frame is being looked at.
+    expect(playheadTimeUs()).toBe(4_000_000);
+    un();
+  });
+
+  it("prefers a Layer over a Track even when the Track ref comes first", () => {
+    const reveal = vi.fn();
+    const un = registerRevealTrack(reveal);
+    expect(
+      revealAffected([
+        { kind: "Track", id: "t2" },
+        { kind: "Layer", id: "l1" },
+      ]),
+    ).toBe(true);
+    expect(reveal).toHaveBeenCalledExactlyOnceWith("t1", "l1");
+    un();
+  });
+
+  it("reveals a Track-only row with a null layer id, selecting nothing", () => {
+    const reveal = vi.fn();
+    const un = registerRevealTrack(reveal);
+    expect(revealAffected([{ kind: "Track", id: "t2" }])).toBe(true);
+    expect(reveal).toHaveBeenCalledWith("t2", null);
+    expect(primaryLayerIdOf(currentSelection())).toBeNull();
+    un();
+  });
+
+  it("falls back to a plain selection when no reveal handle is mounted", () => {
+    expect(revealAffected([{ kind: "Layer", id: "l1" }])).toBe(true);
+    expect(primaryLayerIdOf(currentSelection())).toBe("l1");
+  });
+
+  it("resolves nothing for stale refs, an empty array, or markers only", () => {
+    const reveal = vi.fn();
+    const un = registerRevealTrack(reveal);
+    expect(revealAffected([])).toBe(false);
+    expect(revealAffected([{ kind: "Layer", id: "ghost" }])).toBe(false);
+    expect(revealAffected([{ kind: "Marker", id: "m1" }])).toBe(false);
+    expect(revealAffected([{ kind: "Track", id: "ghost" }])).toBe(false);
+    expect(reveal).not.toHaveBeenCalled();
+    un();
+  });
+});

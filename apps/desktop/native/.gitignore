@@ -1,0 +1,8 @@
+target/
+target-*/
+gen/
+WixTools/
+
+# Vendored binary deps (none currently in active use; reserved for any
+# future bundled binaries).
+vendor/*

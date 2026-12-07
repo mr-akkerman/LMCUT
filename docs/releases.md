@@ -1,0 +1,122 @@
+# Desktop releases
+
+## Versioning and publishing
+
+The desktop version is plain SemVer. Bump it with
+`npm run version:release -- <x.y.z>` and commit both package.json files and
+package-lock.json together; a version edit in one package fails
+`release.mjs validate`. Native crate versions are independent.
+
+On a push to `main` in `mr-akkerman/lmcut`, electron-ci's `release-plan` job
+compares the version with published GitHub Releases; an unpublished, higher
+version is a release candidate. PRs, scheduled and manual runs never publish.
+A later main push retries an unpublished version whose build failed; a
+published version is never overwritten.
+
+The packaging leg (`e2e-2`) builds NSIS (.exe) on Windows, AppImage + .deb on
+Linux and an arm64 DMG on macOS, plus update manifests and blockmaps. The
+`release` job waits for every E2E leg, `checks`, `rust-test` and the
+determinism `compare`; it alone has `contents: write` and uses the built-in
+`GITHUB_TOKEN`. Publish runs queue (never cancel), so two pushes cannot
+interleave on one version. `release.mjs publish` validates all three
+platforms' manifests, versions, sizes and SHA-512 hashes, creates a draft
+`v<version>` at the tested commit with install steps prepended to the notes,
+uploads, then publishes it as Latest. Installer artifacts are kept 5 days in
+Actions; release assets are the permanent update source.
+
+A failed upload leaves a draft, invisible to update checks; re-run the failed
+job at the same commit to resume. If a draft belongs to an older commit, delete
+it (and its tag, if GitHub created one) before retrying. The workflow refuses
+existing tags without a matching draft and lower versions. Ship fixes as a
+higher patch; never replace installers under a published version.
+
+## Asset names
+
+Assets carry OS and architecture, no version: `LMCut-win-x64.exe`,
+`LMCut-linux-x86_64.AppImage`, `LMCut-linux-amd64.deb`,
+`LMCut-mac-arm64.dmg`. So
+`https://github.com/mr-akkerman/lmcut/releases/latest/download/<asset>` is a
+permanent link to the current build, and `releases/download/v<version>/<asset>`
+addresses one build. electron-updater finds the previous blockmap by swapping
+the version in the tag segment, so differential Windows updates still work.
+
+## macOS signing
+
+The DMG attached to a release is signed with a Developer ID and notarized, so
+Gatekeeper opens it without a prompt. The maintainer builds it on a machine
+that holds the certificate: `npm run package:mac:notarized --workspace
+apps/desktop`, with `LMCUT_MAC_IDENTITY` set to the certificate's full name and
+`LMCUT_NOTARY_PROFILE` to a `notarytool store-credentials` keychain profile.
+It signs with the hardened runtime, notarizes and staples the app, builds the
+DMG around it, then signs, notarizes and staples the DMG
+(`scripts/package-mac-notarized.mjs`). Only arm64 ships: the runner, the ffmpeg
+sidecar and the from-source LGPL libraries are Apple Silicon.
+
+CI holds no certificate and makes an ad-hoc signed build (`identity: "-"`).
+Ad-hoc rather than unsigned keeps the seal consistent after electron-builder
+rewrites Electron's bundle, so Gatekeeper reports an unidentified developer
+instead of "damaged": allow it once under System Settings → Privacy & Security
+→ Open Anyway, or run `xattr -dr com.apple.quarantine`. A release whose Mac
+asset came from CI says so in its notes and carries both steps; replace the
+asset with a notarized build when one can be made.
+
+macOS cannot self-update: Squirrel.Mac installs only a build satisfying the
+running app's designated requirement, and an ad-hoc requirement is that build's
+own code hash. Main passes no updater on darwin.
+
+## Auto-update (Windows and Linux)
+
+**Currently off in every build.** `UPDATES_ENABLED` in `src/main/updates.ts` is
+`false` until LMCut has a release feed of its own, so no build checks for,
+downloads or installs an update. The rest of this section describes what
+happens once it is set to `true`.
+
+Packaged Windows/Linux builds use electron-updater against the public GitHub
+Release feed (`src/main/updates.ts`); dev, E2E and macOS builds do not check.
+Prereleases and downgrades are off. Checks run 5 s after startup and every six
+hours. An available update shows as a start-screen button and an "Update
+available" status-bar pill; neither interrupts work, and showing them only
+reads status. Clicking either opens the same dialog as Help → Check for
+Updates, which is the explicit check.
+
+- `auto_install_updates_on_quit` (General settings, default on): downloads in
+  the background and installs on normal exit, after the autosave flush, without
+  relaunching. Off: checks only fetch metadata. Turning it off cancels a
+  running background download; turning it on downloads a known update.
+- "Download and install" downloads explicitly, then saves and restarts.
+  "Update and restart" blocks the UI while saving, exits normally, and the
+  final quit event installs with relaunch. A failed save keeps the project open
+  and the update available. A version-bound, one-use `update-resume.json`
+  (`updateResume.ts`) restores the exact project or start screen without
+  touching the reopen-on-launch preference.
+- "Skip this version" stores `skipped_update_version`: both indicators hide it
+  and background download and exit install step aside. Help → Check for
+  Updates still offers it, and downloading from there clears the skip. A newer
+  release is never covered by an older skip. "Later" only closes the dialog.
+
+Windows updates show the NSIS progress page without location or mode choices
+and close on success; only update-and-restart relaunches. File replacement is
+not atomic, and shortcuts keep targeting the installed exe.
+
+## Windows AppUserModelID
+
+Taskbar icon and grouping come from the AppUserModelID stamped onto the Start
+Menu and Desktop shortcuts. The installed app's AUMID in
+`src/main/appIdentity.ts` must equal electron-builder's `appId`
+(`dev.lmcut.desktop`; a unit test pins them) and must stay stable across
+releases. The stock installer re-stamps a shortcut only when it recreates or
+renames it, so an in-place update could leave a stale identity and a blank
+taskbar icon; `build/installer.nsh` re-asserts it on every install and update.
+A machine already corrupted needs uninstall + reinstall.
+
+The toast activator CLSID next to it is stable too: notifications already in
+the notification center call it. The installer drops it from the Start Menu
+shortcut on every update, and the app stamps it back at launch (ADR 0163).
+
+## Manual release check
+
+Unit tests and manifest checks do not cover the installed-app path. When the
+updater changes, install the current Windows/Linux packages (AppImage and
+.deb), publish a higher patch, and exercise check, download and exit install,
+including network failure/retry and an export running during download; confirm
+the project reopens and the new version reports.

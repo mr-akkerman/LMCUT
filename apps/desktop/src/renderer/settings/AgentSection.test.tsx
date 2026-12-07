@@ -1,0 +1,448 @@
+// @vitest-environment jsdom
+//
+// Covers the Settings "Agent" tab (AgentSection): a single generic setup
+// prompt — MCP entry plus skill install, for the agent to carry out itself —
+// plus one copyable config snippet per agent client (Codex TOML / Claude /
+// Cursor JSON, and raw connection facts under Generic — MCP fixes the
+// protocol, never the config file). Codex and Claude also get a `mcp add`
+// one-liner beside the snippet. With the stdio shim installed (shim_path set)
+// the stdio config is the primary snippet — no token in it — and HTTP-direct
+// moves behind an "advanced" disclosure; without it (dev before build:cli) the
+// HTTP snippet renders as primary, token masked until revealed, copy always
+// carrying the real token. The shipped agent skill has no section of its own:
+// the setup prompt installs it, and a user doing the copy by hand gets its
+// folder path in the manual section, copyable and revealable in the OS file
+// manager. Its state is reported whatever `skills` says — with no folder the
+// prompt drops that half and the fault explains why, because a packaged build
+// only reaches that state with something broken.
+// Token rotation sits above both layouts: it never puts the secret on screen,
+// so unlike Reveal and Copy it has no reason to hide behind the disclosure.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const ipc = vi.hoisted(() => ({
+  getMcpInfo: vi.fn(),
+  resetMcpToken: vi.fn(),
+  reinstallSkills: vi.fn(),
+}));
+
+vi.mock("../ipc", async (importActual) => {
+  const actual = await importActual<typeof import("../ipc")>();
+  return { ...actual, ...ipc };
+});
+
+import i18n from "../i18n";
+import { AgentSection } from "./AgentSection";
+
+/// shim_path absent → the pre-shim, HTTP-primary layout (dev fallback). Its
+/// skill state matches: a dev tree before `build:skills` staged one.
+const INFO = {
+  url: "http://127.0.0.1:4711/mcp",
+  bearer_token: "secret-token",
+  skills: { state: "unavailable", dir: null, fault: "not_built" },
+};
+
+const SKILLS_DIR = "C:\\ud\\skills";
+
+const INFO_SHIM = {
+  ...INFO,
+  exe_path: "C:\\Program Files\\LMCut\\LMCut.exe",
+  appimage: null,
+  user_data: "C:\\ud",
+  shim_path: "C:\\ud\\cli\\lmcut-mcp.cjs",
+  skills: { state: "current", dir: SKILLS_DIR },
+};
+
+const clipboard = vi.hoisted(() => ({ writeText: vi.fn() }));
+const shell = vi.hoisted(() => ({ reveal: vi.fn(async () => {}) }));
+
+vi.mock("@/bridge/shell", () => shell);
+
+afterEach(cleanup);
+beforeEach(async () => {
+  await i18n.changeLanguage("en-US");
+  ipc.getMcpInfo.mockReset().mockResolvedValue(INFO);
+  ipc.resetMcpToken.mockReset();
+  ipc.reinstallSkills.mockReset();
+  clipboard.writeText.mockReset().mockResolvedValue(undefined);
+  shell.reveal.mockReset().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", {
+    value: clipboard,
+    configurable: true,
+  });
+});
+
+/** Rendered snippet text (the first <pre> in the panel). */
+async function snippetText(): Promise<string> {
+  const pre = await screen.findByRole("tabpanel");
+  return pre.querySelector("pre")?.textContent ?? "";
+}
+
+/** The CLI one-liner box (the second <pre>), null on tabs that have no CLI. */
+async function cliText(): Promise<string | null> {
+  const panel = await screen.findByRole("tabpanel");
+  return panel.querySelectorAll("pre")[1]?.textContent ?? null;
+}
+
+describe("AgentSection", () => {
+  it("shows the Codex TOML snippet first, with the token masked", async () => {
+    render(<AgentSection />);
+    const text = await snippetText();
+    expect(text).toContain('[mcp_servers.lmcut]');
+    expect(text).toContain(`url = "${INFO.url}"`);
+    expect(text).toContain("Bearer •••");
+    expect(text).not.toContain(INFO.bearer_token);
+  });
+
+  it("copies the real token even while masked", async () => {
+    render(<AgentSection />);
+    const copy = await screen.findByRole("button", { name: "Copy config" });
+    await userEvent.click(copy);
+    expect(clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining(INFO.bearer_token),
+    );
+  });
+
+  it("copies a generic English setup prompt with the connection details", async () => {
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy setup prompt" }),
+    );
+
+    expect(clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Configure the LMCut MCP server for me[\s\S]*URL: http:\/\/127\.0\.0\.1:4711\/mcp[\s\S]*Bearer secret-token[\s\S]*preserve all other settings/,
+      ),
+    );
+  });
+
+  it("drops the skill half of the prompt when there is no folder to install", async () => {
+    // This INFO is a dev tree before build:skills. Asking an agent to copy a
+    // folder that is not there would have it report a failure the user cannot
+    // act on — the fault note beside the button already says what to run.
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy setup prompt" }),
+    );
+    const prompt = clipboard.writeText.mock.calls[0]?.[0] as string;
+    expect(prompt).toContain("Configure the LMCut MCP server");
+    expect(prompt).not.toContain("Skill");
+  });
+
+  it("copies the setup prompt in the displayed language", async () => {
+    await i18n.changeLanguage("ru-RU");
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Скопировать промпт настройки" }),
+    );
+
+    expect(clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /Настрой для меня MCP-сервер LMCut[\s\S]*Bearer secret-token[\s\S]*сохрани все остальные настройки и MCP-серверы/,
+      ),
+    );
+  });
+
+  it("switches snippet format per client tab", async () => {
+    render(<AgentSection />);
+    await snippetText();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Claude" }));
+    const claude = JSON.parse((await snippetText()).trim());
+    expect(claude.mcpServers.lmcut.type).toBe("http");
+    expect(claude.mcpServers.lmcut.url).toBe(INFO.url);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
+    const cursor = JSON.parse((await snippetText()).trim());
+    expect(cursor.mcpServers.lmcut.url).toBe(INFO.url);
+    expect(cursor.mcpServers.lmcut.type).toBeUndefined();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Generic" }));
+    const generic = await snippetText();
+    expect(generic).not.toContain("mcpServers");
+    expect(generic).toMatch(/^transport:\s+streamable HTTP$/m);
+    expect(generic).toMatch(/^url:\s+/m);
+    expect(generic).toContain(INFO.url);
+    expect(generic).toMatch(/^header:\s+Authorization: Bearer /m);
+  });
+
+  it("offers no CLI one-liner where the client has none", async () => {
+    render(<AgentSection />);
+    await snippetText();
+    // Claude Code can set a literal header; Codex's `mcp add --url` cannot,
+    // and Cursor/Generic have no MCP CLI at all.
+    expect(await cliText()).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
+    expect(await cliText()).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Generic" }));
+    expect(await cliText()).toBeNull();
+  });
+
+  it("gives Claude an HTTP `mcp add` one-liner, token masked until revealed", async () => {
+    render(<AgentSection />);
+    await snippetText();
+    await userEvent.click(screen.getByRole("tab", { name: "Claude" }));
+    expect(await cliText()).toBe(
+      `claude mcp add -s user -t http lmcut ${INFO.url} ` +
+        '-H "Authorization: Bearer ••••••••••••••••"',
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Reveal token" }));
+    expect(await cliText()).toContain(
+      `-H "Authorization: Bearer ${INFO.bearer_token}"`,
+    );
+  });
+
+  it("reveals the token in the snippet on demand", async () => {
+    render(<AgentSection />);
+    const reveal = await screen.findByRole("button", { name: "Reveal token" });
+    await userEvent.click(reveal);
+    expect(await snippetText()).toContain(INFO.bearer_token);
+  });
+
+  it("says why there is no skill to hand out, beside the prompt that lost it", async () => {
+    render(<AgentSection />);
+    // A shipped build cannot reach this state without both build gates having
+    // failed, so the fault is reported rather than quietly swallowed — and it
+    // sits in the setup section, which is where the missing half went.
+    const heading = await screen.findByRole("heading", {
+      name: "Let your agent set itself up",
+    });
+    const setup = heading.closest("section") as HTMLElement;
+    expect(setup.textContent).toMatch(/npm run build:skills/);
+    // No folder means nothing to copy or open either.
+    expect(screen.queryByRole("button", { name: "Copy path" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Browse…" })).toBeNull();
+    expect(screen.getByText(/No Skill folder to open/)).toBeTruthy();
+  });
+
+  it("a packaged build with no bundle reads as broken, not as a dev tree", async () => {
+    ipc.getMcpInfo.mockResolvedValue({
+      ...INFO,
+      skills: { state: "unavailable", dir: null, fault: "bundle_missing" },
+    });
+    render(<AgentSection />);
+    expect(
+      await screen.findByText(/No Skill shipped with this installation/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/npm run build:skills/)).toBeNull();
+  });
+
+  it("retrying re-runs the install and takes up the folder it finds", async () => {
+    // The recovery that costs no app restart: whatever cleared the fault (a
+    // freed disk, a finished build:skills) only shows up by installing again.
+    ipc.reinstallSkills.mockResolvedValue({
+      state: "current",
+      dir: SKILLS_DIR,
+    });
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+    expect(ipc.reinstallSkills).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("textbox", { name: "LMCut's Skill copy" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/npm run build:skills/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // The half the fault had cost is back in the prompt.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy setup prompt" }),
+    );
+    expect(clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining(`"${SKILLS_DIR}\\lmcut"`),
+    );
+  });
+
+  it("a retry that changes nothing leaves the fault and the button in place", async () => {
+    ipc.reinstallSkills.mockResolvedValue({
+      state: "unavailable",
+      dir: null,
+      fault: "not_built",
+    });
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+    expect(screen.getByText(/npm run build:skills/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("a retry that throws is not mistaken for a recovery", async () => {
+    ipc.reinstallSkills.mockRejectedValue(new Error("EACCES"));
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+    expect(screen.getByText(/npm run build:skills/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
+describe("AgentSection with the stdio shim installed", () => {
+  beforeEach(() => {
+    ipc.getMcpInfo.mockReset().mockResolvedValue(INFO_SHIM);
+  });
+
+  it("renders the stdio config as the primary snippet, with no token in it", async () => {
+    render(<AgentSection />);
+    const text = await snippetText();
+    expect(text).toContain("[mcp_servers.lmcut]");
+    expect(text).toContain("ELECTRON_RUN_AS_NODE");
+    expect(text).toContain("lmcut-mcp.cjs");
+    expect(text).not.toContain(INFO.url);
+    expect(text).not.toContain(INFO.bearer_token);
+  });
+
+  it("stdio JSON snippet carries command/args/env and the discovery override", async () => {
+    render(<AgentSection />);
+    await snippetText();
+    await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
+    const cursor = JSON.parse((await snippetText()).trim());
+    expect(cursor.mcpServers.lmcut).toEqual({
+      command: INFO_SHIM.exe_path,
+      args: [INFO_SHIM.shim_path],
+      env: { ELECTRON_RUN_AS_NODE: "1", LMCUT_USERDATA: INFO_SHIM.user_data },
+    });
+  });
+
+  it("the Generic tab shows the launch triple with no config wrapper", async () => {
+    render(<AgentSection />);
+    await snippetText();
+    await userEvent.click(screen.getByRole("tab", { name: "Generic" }));
+    const text = await snippetText();
+    expect(text).not.toContain("mcpServers");
+    expect(text).toMatch(/^transport:\s+stdio$/m);
+    expect(text).toContain(INFO_SHIM.exe_path);
+    expect(text).toContain(INFO_SHIM.shim_path);
+    expect(text).toMatch(/^env:\s+ELECTRON_RUN_AS_NODE=1$/m);
+    expect(text).toMatch(/^env:\s+LMCUT_USERDATA=C:\\ud$/m);
+  });
+
+  it("gives Codex and Claude an `mcp add` one-liner with the paths quoted", async () => {
+    render(<AgentSection />);
+    // shq quotes on whitespace *or* a backslash: unquoted, a POSIX shell would
+    // eat the Windows separators (C:\ud → C:ud) in Git Bash.
+    const launch = `"${INFO_SHIM.exe_path}" "${INFO_SHIM.shim_path}"`;
+    const userData = `"LMCUT_USERDATA=${INFO_SHIM.user_data}"`;
+
+    expect(await cliText()).toBe(
+      `codex mcp add lmcut --env ELECTRON_RUN_AS_NODE=1 --env ${userData} -- ${launch}`,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: "Claude" }));
+    expect(await cliText()).toBe(
+      `claude mcp add lmcut -s user -e ELECTRON_RUN_AS_NODE=1 -e ${userData} -- ${launch}`,
+    );
+  });
+
+  it("copies the one-liner from its own button, not the snippet's", async () => {
+    render(<AgentSection />);
+    const cli = await cliText();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Copy command" }),
+    );
+    expect(clipboard.writeText).toHaveBeenCalledWith(cli);
+  });
+
+  it("one prompt carries the stdio transport and the skill, leaking no token", async () => {
+    // The merge is the point: connecting the server and installing the skill
+    // are one paste into one agent, so one button produces both halves.
+    render(<AgentSection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy setup prompt" }),
+    );
+    const prompt = clipboard.writeText.mock.calls[0]?.[0] as string;
+    expect(prompt).toContain("Transport: stdio");
+    expect(prompt).toContain(INFO_SHIM.exe_path);
+    expect(prompt).toContain(`LMCUT_USERDATA=${INFO_SHIM.user_data}`);
+    expect(prompt).toContain(`"${SKILLS_DIR}\\lmcut"`);
+    expect(prompt).toContain("~/.claude/skills/lmcut");
+    // An older copy is replaced, never merged into: overwriting would keep
+    // the files a release removed.
+    expect(prompt).toContain("Delete any copy already there first");
+    expect(prompt).not.toContain(INFO.bearer_token);
+    // The skill has no second button of its own to press.
+    expect(screen.queryByRole("button", { name: /Skill prompt/ })).toBeNull();
+  });
+
+  it("names the staged skill folder in the manual section, copyable and openable", async () => {
+    render(<AgentSection />);
+    const path = `${SKILLS_DIR}\\lmcut`;
+    // The prompt above hands the folder to an agent; a user installing it by
+    // hand needs the same path on screen, and a way into the file manager.
+    const field = (await screen.findByRole("textbox", {
+      name: "LMCut's Skill copy",
+    })) as HTMLInputElement;
+    expect(field.value).toBe(path);
+    expect(field.readOnly).toBe(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy path" }));
+    expect(clipboard.writeText).toHaveBeenCalledWith(path);
+
+    await userEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    // The folder itself, not its parent: reveal selects what it is given.
+    expect(shell.reveal).toHaveBeenCalledWith(path);
+    // The app's copy is the only one the panel sees; it says the agent's own
+    // copy has to be replaced after an upgrade instead of calling it installed.
+    expect(screen.getByText(/replace it after each LMCut upgrade/)).toBeTruthy();
+    expect(screen.queryByText(/installed/i)).toBeNull();
+  });
+
+  it("a folder an earlier launch left behind is still offered, but flagged", async () => {
+    ipc.getMcpInfo.mockResolvedValue({
+      ...INFO_SHIM,
+      skills: { state: "stale", dir: SKILLS_DIR, fault: "copy_failed" },
+    });
+    render(<AgentSection />);
+    // Usable, so the prompt still hands it over — it just is not this version's
+    // copy, and the fault says what to fix.
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy setup prompt" }),
+    );
+    expect(clipboard.writeText).toHaveBeenCalledWith(
+      expect.stringContaining(`"${SKILLS_DIR}\\lmcut"`),
+    );
+    expect(screen.getByText(/may be older than this version/)).toBeTruthy();
+    expect(screen.getByText(/free disk space/)).toBeTruthy();
+  });
+
+  it("HTTP direct moves behind the advanced disclosure, token still masked", async () => {
+    render(<AgentSection />);
+    await snippetText();
+    expect(screen.queryByRole("button", { name: "Reveal token" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /HTTP direct/ }),
+    );
+    const panels = screen.getAllByRole("tabpanel");
+    const http = panels[panels.length - 1]?.querySelector("pre")?.textContent ?? "";
+    expect(http).toContain(`url = "${INFO.url}"`);
+    expect(http).toContain("Bearer •••");
+    expect(http).not.toContain(INFO.bearer_token);
+    expect(screen.getByRole("button", { name: "Reveal token" })).toBeTruthy();
+  });
+
+  it("keeps Refresh token reachable while HTTP direct stays collapsed", async () => {
+    ipc.resetMcpToken.mockResolvedValue("rotated-token");
+    const confirmed = vi.spyOn(window, "confirm").mockReturnValue(true);
+    try {
+      render(<AgentSection />);
+      // The pairing IS the assertion: with the shim installed — the recommended
+      // path — Reveal is correctly out of reach, and rotation must not be, or a
+      // user whose token leaked has to find an "advanced" disclosure to
+      // invalidate it.
+      const refresh = await screen.findByRole("button", {
+        name: "Refresh token",
+      });
+      expect(screen.queryByRole("button", { name: "Reveal token" })).toBeNull();
+
+      await userEvent.click(refresh);
+      expect(ipc.resetMcpToken).toHaveBeenCalledTimes(1);
+    } finally {
+      confirmed.mockRestore();
+    }
+  });
+});

@@ -1,0 +1,19 @@
+<svg width="440" height="440" viewBox="0 0 440 440" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="tile" x1="220" y1="0" x2="220" y2="440" gradientUnits="userSpaceOnUse">
+<stop stop-color="#1c1d20"/>
+<stop offset="1" stop-color="#0b0d10"/>
+</linearGradient>
+<clipPath id="above-cut"><path d="M-100 -100H540V77.8L-100 362.2Z"/></clipPath>
+<clipPath id="below-cut"><path d="M-100 362.2L540 77.8V540H-100Z"/></clipPath>
+<g id="letters">
+<path d="M92 110H136V286H196V330H92Z"/>
+<path d="M220 330V110H264L284 214L304 110H348V330H310V190L296 262H272L258 190V330Z"/>
+</g>
+</defs>
+<rect width="440" height="440" rx="96" fill="url(#tile)"/>
+<rect x="2" y="2" width="436" height="436" rx="94" stroke="#33363c" stroke-width="4"/>
+<g transform="translate(9.5 -13)"><use href="#letters" fill="#ececec" clip-path="url(#above-cut)"/></g>
+<g transform="translate(-9.5 13)"><use href="#letters" fill="#ececec" clip-path="url(#below-cut)"/></g>
+<path d="M34 302.7L402.8 130L409.2 144.6Z" fill="#c8231e"/>
+</svg>

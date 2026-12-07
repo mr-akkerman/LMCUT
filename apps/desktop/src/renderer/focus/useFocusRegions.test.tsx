@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+//
+// jsdom implements none of Chromium's "mousedown moves focus" behaviour, which
+// makes it exactly the right harness here: every focus move these tests observe
+// is one `useFocusRegions` performed itself.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { useRef, useState } from "react";
+
+import { useFocusRegions } from "./useFocusRegions";
+import { activeRegion, setActiveRegion } from "./focusRegionStore";
+import { AppInput } from "../components/AppInput";
+import { focusedCompositionId } from "../state/compositionAnchorStore";
+import { useProjectStore } from "../state/projectStore";
+import { compositionFixture, ROOT_ID, summaryFixture } from "../testing/summaryFixture";
+
+const GROUP_ID = "comp-group";
+
+/// A project with one Group, so the two timeline regions below both name a
+/// composition the summary carries.
+const twoCompositions = () =>
+  summaryFixture({ groups: [compositionFixture({ id: GROUP_ID })] });
+
+// jsdom does not implement PointerEvent; alias it to MouseEvent so
+// fireEvent.pointerDown carries a usable .button (same shim as
+// TransformGizmo.test.tsx).
+if (typeof window !== "undefined" && !window.PointerEvent) {
+  (window as unknown as Record<string, unknown>).PointerEvent = window.MouseEvent;
+}
+
+afterEach(cleanup);
+afterEach(() => setActiveRegion(null));
+// The anchor store is module-global: a project left loaded would hand the next
+// test an editing target it never set.
+afterEach(() => useProjectStore.getState().apply(null));
+
+function Harness({ onCommit }: { onCommit: (v: string) => void }) {
+  useFocusRegions();
+  const [text, setText] = useState("start");
+  const cancelling = useRef(false);
+  return (
+    <>
+      <div tabIndex={-1} data-focus-region="attribute" data-testid="attribute">
+        <AppInput
+          value={text}
+          ariaLabel="title"
+          onValueChange={setText}
+          onBlur={() => {
+            if (cancelling.current) {
+              cancelling.current = false;
+              return;
+            }
+            onCommit(text);
+          }}
+          onCancel={() => {
+            cancelling.current = true;
+            setText("start");
+          }}
+        />
+        {/* A composite field: the separator is not focusable, so a press on it
+            would otherwise read as leaving `seg`. Mirrors the timecode field. */}
+        <span data-focus-group>
+          <input aria-label="seg" />
+          <span data-testid="separator">:</span>
+        </span>
+      </div>
+      <div tabIndex={-1} data-focus-region="preview" data-testid="preview">
+        {/* Mirrors a gizmo handle: cancels pointerdown to kill native drag. */}
+        <div
+          data-testid="handle"
+          onPointerDown={(e) => e.preventDefault()}
+        />
+      </div>
+      {/* Two timeline Panels, each one region bound to its own composition —
+          the shape ADR 0053 makes possible. */}
+      <div
+        tabIndex={-1}
+        data-focus-region="timeline"
+        data-focus-region-instance={ROOT_ID}
+        data-testid="timeline-root"
+      />
+      <div
+        tabIndex={-1}
+        data-focus-region="timeline"
+        data-focus-region-instance={GROUP_ID}
+        data-testid="timeline-group"
+      />
+      <button data-testid="chrome">chrome</button>
+    </>
+  );
+}
+
+describe("useFocusRegions", () => {
+  it("releases a field to the pressed region even when the press cancels pointerdown", () => {
+    const onCommit = vi.fn();
+    const { getByLabelText, getByTestId } = render(<Harness onCommit={onCommit} />);
+    const input = getByLabelText("title") as HTMLInputElement;
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "typed" } });
+    fireEvent.pointerDown(getByTestId("handle"), { button: 0 });
+
+    // The whole point: `preventDefault()` on the handle's pointerdown suppresses
+    // the compatibility mousedown that would have moved focus, so without a
+    // capture-phase listener the field keeps focus and the typed value is never
+    // committed.
+    expect(document.activeElement).toBe(getByTestId("preview"));
+    expect(onCommit).toHaveBeenCalledWith("typed");
+    expect(activeRegion()).toBe("preview");
+  });
+
+  it("keeps focus when the press lands on a satellite of the same field", () => {
+    const { getByLabelText, getByTestId } = render(<Harness onCommit={vi.fn()} />);
+    const seg = getByLabelText("seg") as HTMLInputElement;
+
+    seg.focus();
+    fireEvent.pointerDown(getByTestId("separator"), { button: 0 });
+
+    expect(document.activeElement).toBe(seg);
+  });
+
+  it("Escape reverts the edit before the release blur can commit it", async () => {
+    const onCommit = vi.fn();
+    const { getByLabelText, getByTestId } = render(<Harness onCommit={onCommit} />);
+    const input = getByLabelText("title") as HTMLInputElement;
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "typed" } });
+    // Wait for the deferred release after the field's Escape handler cancels.
+    await act(async () => {
+      fireEvent.keyDown(input, { key: "Escape" });
+    });
+
+    await vi.waitFor(() => expect(document.activeElement).toBe(getByTestId("attribute")));
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input.value).toBe("start");
+  });
+
+  it("reports no region when focus moves into app chrome", () => {
+    const { getByLabelText, getByTestId } = render(<Harness onCommit={vi.fn()} />);
+
+    (getByLabelText("title") as HTMLInputElement).focus();
+    expect(activeRegion()).toBe("attribute");
+
+    getByTestId("chrome").focus();
+    expect(activeRegion()).toBeNull();
+  });
+
+  // ADR 0041 under ADR 0053: the region a timeline-scoped action is gated on is
+  // still the kind, but WHICH timeline it acts on is the Panel that last held
+  // focus. Both facts are read here, at the one site that narrows a region name.
+  describe("with two timeline Panels open", () => {
+    it("hands the editing target to whichever timeline Panel is focused", () => {
+      useProjectStore.getState().apply(twoCompositions());
+      const { getByTestId } = render(<Harness onCommit={vi.fn()} />);
+
+      getByTestId("timeline-group").focus();
+      expect(activeRegion()).toBe("timeline");
+      expect(focusedCompositionId()).toBe(GROUP_ID);
+
+      getByTestId("timeline-root").focus();
+      expect(focusedCompositionId()).toBe(ROOT_ID);
+    });
+
+    it("leaves the editing target where it was when focus goes elsewhere", () => {
+      useProjectStore.getState().apply(twoCompositions());
+      const { getByTestId } = render(<Harness onCommit={vi.fn()} />);
+
+      getByTestId("timeline-group").focus();
+      getByTestId("chrome").focus();
+
+      // The scope gate sees "no region", so no timeline-scoped key fires — but
+      // the inspector still has a composition to inspect.
+      expect(activeRegion()).toBeNull();
+      expect(focusedCompositionId()).toBe(GROUP_ID);
+    });
+  });
+});

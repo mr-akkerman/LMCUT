@@ -1,0 +1,217 @@
+/* The AgentPanel (connection status + activity stream) fills its host,
+   Screening's Activity tab. */
+.agent-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Status-bar pill surfaced while agent-attributed ops are still running
+   in the background.
+   Reuses the derivatives-pill pattern with an amber palette to
+   distinguish "agent is doing things" from "we're generating
+   derivatives". */
+
+.agent-running-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  padding: calc(2 * var(--ui-px)) calc(10 * var(--ui-px));
+  border-radius: 999px;
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  color: var(--color-amber-200);
+  font-size: var(--font-size-caption);
+  white-space: nowrap;
+}
+
+.agent-running-spinner {
+  width: calc(10 * var(--ui-px));
+  height: calc(10 * var(--ui-px));
+  border-radius: 50%;
+  border: 2px solid rgba(253, 230, 138, 0.25);
+  border-top-color: var(--color-amber-400);
+  animation: preview-spin 0.9s linear infinite;
+}
+
+/* WebCodecs smoke harness. Dev-mode only; not user-facing. */
+.realtime-preview-smoke {
+  display: flex;
+  flex-direction: column;
+  gap: calc(12 * var(--ui-px));
+  width: 100%;
+  height: 100%;
+  padding: calc(12 * var(--ui-px));
+  overflow: auto;
+  color: var(--color-zinc-200);
+  font-size: var(--font-size-body);
+}
+
+.realtime-preview-header {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+  border-bottom: 1px solid var(--border-on-dark);
+  padding-bottom: calc(8 * var(--ui-px));
+}
+
+.realtime-preview-header strong {
+  font-size: var(--font-size-label);
+  color: var(--color-amber-200);
+}
+
+.realtime-preview-hint {
+  color: var(--color-zinc-400);
+  font-size: var(--font-size-caption);
+}
+
+.realtime-preview-hint code {
+  background: rgba(0, 0, 0, 0.3);
+  padding: 0 calc(4 * var(--ui-px));
+  border-radius: var(--radius-control);
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.realtime-preview-capability,
+.realtime-preview-stats {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-card);
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+}
+
+.realtime-preview-capability h3,
+.realtime-preview-stats h3 {
+  margin: 0 0 calc(6 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-zinc-400);
+}
+
+.realtime-preview-capability ul,
+.realtime-preview-stats ul {
+  margin: 0;
+  padding-left: calc(16 * var(--ui-px));
+  list-style: disc;
+}
+
+.realtime-preview-capability li,
+.realtime-preview-stats li {
+  margin: calc(2 * var(--ui-px)) 0;
+}
+
+.realtime-preview-capability code,
+.realtime-preview-stats code {
+  background: rgba(0, 0, 0, 0.3);
+  padding: 0 calc(4 * var(--ui-px));
+  border-radius: var(--radius-control);
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.realtime-preview-controls {
+  display: flex;
+  gap: calc(8 * var(--ui-px));
+}
+
+.realtime-preview-controls button {
+  padding: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-on-dark);
+  background: rgba(63, 63, 70, 0.5);
+  color: var(--color-zinc-200);
+  cursor: pointer;
+}
+
+.realtime-preview-controls button:hover:not(:disabled) {
+  background: rgba(82, 82, 91, 0.7);
+}
+
+.realtime-preview-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.realtime-preview-canvas-wrap {
+  background: #000;
+  border-radius: var(--radius-card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(360 * var(--ui-px));
+}
+
+.realtime-preview-canvas {
+  max-width: 100%;
+  max-height: calc(360 * var(--ui-px));
+  background: #000;
+}
+
+.realtime-preview-error {
+  color: var(--color-red-300);
+}
+
+.realtime-preview-divider {
+  width: calc(1 * var(--ui-px));
+  background: var(--border-on-dark);
+  margin: 0 calc(4 * var(--ui-px));
+}
+
+.realtime-preview-overlay-ctrls {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-card);
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(180 * var(--ui-px)), 1fr));
+  gap: calc(6 * var(--ui-px)) calc(12 * var(--ui-px));
+}
+
+.realtime-preview-overlay-ctrls h3 {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--font-size-caption);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-zinc-400);
+}
+
+.realtime-preview-overlay-ctrls label {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--ui-px));
+  font-size: var(--font-size-caption);
+  color: var(--color-zinc-300);
+}
+
+.realtime-preview-overlay-ctrls input[type="range"] {
+  width: 100%;
+}
+
+.realtime-preview-overlay-ctrls select {
+  background: rgba(63, 63, 70, 0.5);
+  color: var(--color-zinc-200);
+  border: 1px solid var(--border-on-dark);
+  padding: calc(4 * var(--ui-px)) calc(6 * var(--ui-px));
+  border-radius: var(--radius-control);
+}
+
+/* Recipe playback section in the smoke harness. */
+.realtime-preview-playback {
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-card);
+  padding: calc(8 * var(--ui-px)) calc(10 * var(--ui-px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(8 * var(--ui-px));
+}
+
+.realtime-preview-playback h3 {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-zinc-400);
+}
