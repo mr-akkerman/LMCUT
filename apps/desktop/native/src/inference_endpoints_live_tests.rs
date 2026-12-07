@@ -136,10 +136,7 @@ async fn live_endpoint_whisper_server_transcribes_short_and_long_audio() {
         None,
     );
 
-    for (var, min_pieces) in [
-        ("LMCUT_SPEECH_SHORT_WAV", 1),
-        ("LMCUT_SPEECH_LONG_WAV", 2),
-    ] {
+    for (var, min_pieces) in [("LMCUT_SPEECH_SHORT_WAV", 1), ("LMCUT_SPEECH_LONG_WAV", 2)] {
         let phases = Mutex::new(Vec::new());
         let observe = |p: ModelPhase| phases.lock().unwrap().push(p);
         let started = Instant::now();

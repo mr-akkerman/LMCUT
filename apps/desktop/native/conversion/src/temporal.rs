@@ -2,8 +2,8 @@
 //! Local least-squares cubics refine only failing spans; a final merge pass
 //! removes redundant anchors. All residuals use the playback evaluator.
 use crate::{Options, MAX_KEYS};
-use std::collections::BTreeSet;
 use lmcut_eval::{eval_precise, Extrapolation, Kf, Segment, IN_IDENTITY, OUT_IDENTITY};
+use std::collections::BTreeSet;
 
 pub struct Curve {
     pub keys: Vec<Kf>,
@@ -194,10 +194,8 @@ pub fn fit(
             i += 1;
             continue;
         }
-        let lo =
-            lmcut_eval::frame_index_round(times[s.a] as i64, options.fps_num, options.fps_den);
-        let hi =
-            lmcut_eval::frame_index_round(times[s.b] as i64, options.fps_num, options.fps_den);
+        let lo = lmcut_eval::frame_index_round(times[s.a] as i64, options.fps_num, options.fps_den);
+        let hi = lmcut_eval::frame_index_round(times[s.b] as i64, options.fps_num, options.fps_den);
         if hi - lo <= 1 {
             limit = Some("frame_grid");
             i += 1;

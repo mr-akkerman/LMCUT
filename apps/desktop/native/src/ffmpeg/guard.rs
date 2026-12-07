@@ -38,8 +38,8 @@ mod unix {
     use std::process::{Child, ChildStdin};
     use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-    use tracing::warn;
     use lmcut_reaper::{adopt_line, command, release_line, start_time, BINARY};
+    use tracing::warn;
 
     /// A child the reaper holds. Dropping it takes the child back; drop it
     /// only once the child is reaped (or its owner is gone with it).

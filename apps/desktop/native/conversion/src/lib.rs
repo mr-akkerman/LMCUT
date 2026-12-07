@@ -1,12 +1,12 @@
 //! Offline position conversion. A single Rust implementation owns sampling,
 //! fitting, simplification and verification; TS transports records and IDs only.
 //! Dynamic authoring buffers live here, outside the allocation-free eval Wasm.
-use serde::{Deserialize, Serialize};
 use lmcut_eval::{
     eval_precise,
     path::{self, Node, Point},
     Extrapolate, Extrapolation, Kf,
 };
+use serde::{Deserialize, Serialize};
 mod spatial;
 mod temporal;
 #[cfg(test)]
