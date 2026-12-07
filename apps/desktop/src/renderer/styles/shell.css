@@ -978,11 +978,16 @@
   gap: calc(8 * var(--ui-px));
 }
 
-/* Waiting for the click on the frame (BriefComposer.tsx): the text and Copy
-   step out, so the popover sinks toward its anchor and leaves the picture
-   clear. Cancel and the (disabled) Place keep the row and say what is next. */
-.brief-composer-body[data-picking] :is(.brief-composer-text, .brief-composer-actions > :nth-child(2)) {
+/* Waiting for the click on the frame (BriefComposer.tsx): the text, Copy and
+   the places not chosen step out, so the popover sinks toward its anchor and
+   leaves the picture clear even in a short window. The chosen card stays and
+   says what to click; Cancel and the (disabled) Place keep the row. */
+.brief-composer-body[data-picking] :is(.brief-composer-text, .brief-composer-actions > :nth-child(2), .brief-composer-anchor:not([data-checked])) {
   display: none;
+}
+
+.brief-composer-body[data-picking] .brief-composer-anchors {
+  grid-template-columns: 1fr;
 }
 
 .brief-composer-title {
