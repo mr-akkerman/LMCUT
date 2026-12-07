@@ -82,7 +82,7 @@ test('switches modes from the header and the shortcut, and restores the last mod
       page.locator('.app-menu-item').filter({ hasText: new RegExp(`^${label}`) }).locator('.app-menu-item-accelerator')
     await expect(accelerator('Directing')).toHaveText(process.platform === 'darwin' ? '⌘1' : 'Ctrl+1')
     await expect(accelerator('Editing')).toHaveText(process.platform === 'darwin' ? '⌘2' : 'Ctrl+2')
-    await page.locator('.app-menu-item').filter({ hasText: /^Screening/ }).click()
+    await page.locator('.app-menu-item').filter({ hasText: /^Directing/ }).click()
     await expect(page.locator('.screening-shell')).toBeVisible()
   } finally {
     await first.app.close()

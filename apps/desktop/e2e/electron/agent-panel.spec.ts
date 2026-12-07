@@ -22,7 +22,7 @@ test('agent panel separates the user\'s view, work sessions and connection lifet
       await page.locator('.app-menu-item').filter({ hasText: label }).click()
     }
     // Going to watch the agent is a view change only: no session, no checkpoint.
-    await menu(/^Screening/)
+    await menu(/^Directing/)
     await expect(page.locator('.screening-shell')).toBeVisible()
     expect((await snapshot()).session).toBeNull()
     expect((await snapshot()).checkpoints).toHaveLength(0)

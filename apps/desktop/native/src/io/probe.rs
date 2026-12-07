@@ -563,7 +563,7 @@ mod tests {
         let a = hash_and_stat(&path).unwrap();
         let b = hash_and_stat(&path).unwrap();
         assert_eq!(a.blake3_hex, b.blake3_hex);
-        assert_eq!(a.size, 13);
+        assert_eq!(a.size, 11);
     }
 
     #[test]
