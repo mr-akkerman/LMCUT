@@ -12,7 +12,7 @@ artifactName: ${productName}-${os}-${arch}.${ext}
 publish:
   provider: github
   owner: mr-akkerman
-  repo: LMCUT
+  repo: lmcut
   releaseType: release
 # Pack-time gates, re-asserted from the packaged files rather than from what the
 # supply steps believed they staged: both ffmpeg lanes' licensing compliance, and
@@ -171,8 +171,9 @@ deb:
 mac:
   # DMG only, arm64 only: the CI runner, the bundled ffmpeg sidecar
   # (fetch-ffmpeg.mjs §mac) and the from-source LGPL libraries are all Apple
-  # Silicon, so there is no Intel build to offer. No zip target either — that
-  # exists to feed electron-updater, which macOS cannot use (below).
+  # Silicon, so there is no Intel build to offer. The update zip is not built
+  # here: only the release build (package:mac:notarized) can update itself
+  # (below), and it asks for the zip target itself.
   target: [dmg]
   category: public.app-category.video
   icon: build/icon.png
@@ -197,8 +198,8 @@ mac:
   # What ad-hoc cannot do is self-update: Squirrel.Mac installs only an update
   # whose signature satisfies the running app's designated requirement, and an
   # ad-hoc requirement is that build's own code hash, so no later build ever
-  # matches. main disables electron-updater on darwin (docs/releases.md); the
-  # release notes carry the Gatekeeper steps. A Developer ID lifts both limits.
+  # matches. main turns updates on only in a Developer ID build
+  # (canSelfUpdateMac in src/main/updates.ts; docs/releases.md).
   identity: "-"
   notarize: false
   extraResources:

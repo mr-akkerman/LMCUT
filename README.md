@@ -156,7 +156,8 @@ keyframe controls, export ranges and reusable presets. Agents export through the
 
 1. **Download** `LMCut-mac-arm64.dmg` from the [latest release](https://github.com/mr-akkerman/lmcut/releases/latest).
    It is signed and notarized by Apple, so it opens like any other Mac app. LMCut needs macOS 13 or later
-   on Apple Silicon.
+   on Apple Silicon. From then on LMCut keeps itself current: new versions download in the background and
+   install when you quit, or right away with **Update and restart**.
 2. **Create a project.** A project is a folder; LMCut keeps everything in it.
 3. **Connect your agent** (below), write your first brief and press play.
 

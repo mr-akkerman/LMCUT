@@ -71,14 +71,14 @@ const INSTALLERS = {
 // hashes: an installer can approach 1 GB and must not be buffered into memory.
 export async function validateAssets(directory, version) {
   validateVersion(version)
-  const { parse } = await import('yaml')
   // The NSIS blockmap drives differential Windows updates, so it is required.
   // The AppImage has no sidecar blockmap to require: electron-builder appends
   // its blockmap to the artifact itself, followed by a 4-byte big-endian length
   // that latest-linux.yml reports as blockMapSize — that embedded map is what
   // electron-updater ranges over for differential Linux updates, and the
   // AppImage's own sha512/size check below covers it. Only the DMG gets a
-  // blockmap file nothing consumes (macOS does not self-update).
+  // blockmap file nothing consumes: this ad-hoc macOS build does not
+  // self-update, only the notarized one publish-mac releases does.
   const required = [
     ...Object.values(INSTALLERS).flat(), 'LMCut-win-x64.exe.blockmap', ...Object.keys(INSTALLERS),
   ]
@@ -93,25 +93,71 @@ export async function validateAssets(directory, version) {
     if (!allowed.has(name)) throw new Error(`Unexpected release asset: ${name}`)
   }
   for (const [manifest, expected] of Object.entries(INSTALLERS)) {
-    const info = parse(await fs.readFile(path.join(directory, manifest), 'utf8'))
-    if (info?.version !== version || !Array.isArray(info.files) || !info.files.length) {
-      throw new Error(`Invalid version/files in ${manifest}`)
-    }
-    const referenced = new Set()
-    for (const file of info.files) {
-      const name = decodeURIComponent(file.url)
-      if (!expected.includes(name)) throw new Error(`Unexpected file in ${manifest}: ${name}`)
-      referenced.add(name)
-      const absolute = path.join(directory, name)
-      const stat = await fs.stat(absolute)
-      if (file.size !== stat.size) throw new Error(`Size mismatch: ${name}`)
-      const hash = createHash('sha512')
-      for await (const chunk of createReadStream(absolute)) hash.update(chunk)
-      if (hash.digest('base64') !== file.sha512) throw new Error(`Checksum mismatch: ${name}`)
-    }
-    if (expected.some(name => !referenced.has(name))) throw new Error(`Incomplete ${manifest}`)
+    await validateManifest(directory, manifest, version, expected)
   }
   return names.map(name => path.join(directory, name))
+}
+
+/// The update manifest must name this version and exactly `expected`, each
+/// with the size and sha512 of the file beside it.
+async function validateManifest(directory, manifest, version, expected) {
+  const { parse } = await import('yaml')
+  const info = parse(await fs.readFile(path.join(directory, manifest), 'utf8'))
+  if (info?.version !== version || !Array.isArray(info.files) || !info.files.length) {
+    throw new Error(`Invalid version/files in ${manifest}`)
+  }
+  const referenced = new Set()
+  for (const file of info.files) {
+    const name = decodeURIComponent(file.url)
+    if (!expected.includes(name)) throw new Error(`Unexpected file in ${manifest}: ${name}`)
+    referenced.add(name)
+    const absolute = path.join(directory, name)
+    const stat = await fs.stat(absolute)
+    if (file.size !== stat.size) throw new Error(`Size mismatch: ${name}`)
+    const hash = createHash('sha512')
+    for await (const chunk of createReadStream(absolute)) hash.update(chunk)
+    if (hash.digest('base64') !== file.sha512) throw new Error(`Checksum mismatch: ${name}`)
+  }
+  if (expected.some(name => !referenced.has(name))) throw new Error(`Incomplete ${manifest}`)
+  return info
+}
+
+// The macOS release, published from the machine that holds the Developer ID
+// (package:mac:notarized writes these). Installed copies update from the zip,
+// which latest-mac.yml must name; the DMG is the download page's installer.
+export const MAC_RELEASE = {
+  installer: 'LMCut-mac-arm64.dmg',
+  update: 'LMCut-mac-arm64.zip',
+  blockmap: 'LMCut-mac-arm64.zip.blockmap',
+  manifest: 'latest-mac.yml',
+}
+
+/// Refuses a partial or stale macOS release before anything is uploaded, and
+/// returns the files to upload. Other files in the directory (electron-builder
+/// leaves its unpacked app and debug log there) are not part of the release.
+export async function validateMacAssets(directory, version) {
+  validateVersion(version)
+  const files = Object.values(MAC_RELEASE).map(name => path.join(directory, name))
+  for (const file of files) {
+    const stat = await fs.stat(file).catch(() => null)
+    if (!stat?.isFile()) throw new Error(`Missing release asset: ${path.basename(file)}`)
+  }
+  const info = await validateManifest(directory, MAC_RELEASE.manifest, version, [MAC_RELEASE.update])
+  if (info.path !== MAC_RELEASE.update) throw new Error(`${MAC_RELEASE.manifest} must point at ${MAC_RELEASE.update}`)
+  return files
+}
+
+export function macReleaseNotes() {
+  return [
+    '## Install',
+    '',
+    `**macOS (Apple Silicon, macOS 13 or newer)** — open \`${MAC_RELEASE.installer}\` and drag LMCut into Applications. ` +
+      'The app is signed with a Developer ID and notarized by Apple, so it opens like any other app.',
+    '',
+    'LMCut keeps itself current: it checks for new versions, downloads them in the background and installs them ' +
+      'when you quit (turn that off in **Settings → General**), or right away with **Update and restart**.',
+    '',
+  ].join('\n')
 }
 
 // Prepended to every release's generated changelog (gh puts --notes ahead of
@@ -127,7 +173,7 @@ export function releaseNotes() {
     `- **Windows** — run ${code(exe)}. The app keeps itself current: new versions download in the background and install when you quit.`,
     `- **Linux** — ${code(appImage)} (mark it executable first) or ${code(deb)}. Self-updates like Windows.`,
     `- **macOS (Apple Silicon, macOS 13 or newer)** — open ${code(dmg)} and drag LMCut into Applications. ` +
-      'The build is ad-hoc signed and not notarized (LMCut has no Apple Developer ID), so macOS blocks the first launch: ' +
+      'This build is ad-hoc signed and not notarized, so macOS blocks the first launch: ' +
       'open the app once, click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. ' +
       'If macOS calls the app *damaged* instead, clear the download quarantine in Terminal and open it again:',
     '',
@@ -135,24 +181,57 @@ export function releaseNotes() {
     '  xattr -dr com.apple.quarantine /Applications/LMCut.app',
     '  ```',
     '',
-    '  macOS builds do not self-update; watch this page for new versions.',
+    '  This macOS build does not update itself; watch this page for new versions.',
     '',
   ].join('\n')
 }
 
-function gh(args) {
-  return execFileSync('gh', [...args, '--repo', process.env.GITHUB_REPOSITORY], {
+function gh(args, repo = process.env.GITHUB_REPOSITORY) {
+  return execFileSync('gh', [...args, '--repo', repo], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim()
 }
-function listReleases() {
-  return JSON.parse(gh(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft']))
+function listReleases(repo) {
+  return JSON.parse(gh(['release', 'list', '--limit', '1000', '--json', 'tagName,isDraft'], repo))
 }
+
+/// `npm run release:mac`: publishes release/ from package:mac:notarized as
+/// v<version> at the checked-out commit, which must already be on GitHub. The
+/// release goes public, and becomes what installed copies update to, only once
+/// every file is uploaded. The repository is the one installed copies check:
+/// electron-builder.yml's publish target.
+async function publishMac(directory, version) {
+  const files = await validateMacAssets(directory, version)
+  const { parse } = await import('yaml')
+  const { publish } = parse(await fs.readFile(path.join(ROOT, 'apps/desktop/electron-builder.yml'), 'utf8'))
+  const repo = `${publish.owner}/${publish.repo}`
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
+  try {
+    execFileSync('gh', ['api', `repos/${repo}/commits/${sha}`, '--silent'], { stdio: 'ignore' })
+  } catch {
+    throw new Error(`Commit ${sha} is not on ${repo}; push it first`)
+  }
+  const releases = listReleases(repo)
+  if (!planRelease(version, releases)) return console.log(`${version} already published; leaving it untouched`)
+  const tag = `v${version}`
+  if (releases.some(r => r.tagName === tag)) {
+    const draft = JSON.parse(gh(['release', 'view', tag, '--json', 'targetCommitish'], repo))
+    if (draft.targetCommitish !== sha) throw new Error('Existing draft belongs to another commit; remove the draft before retrying')
+  } else {
+    gh(['release', 'create', tag, '--target', sha, '--draft', '--title', `LMCut ${version}`,
+      '--generate-notes', '--notes', macReleaseNotes()], repo)
+  }
+  gh(['release', 'upload', tag, ...files, '--clobber'], repo)
+  gh(['release', 'edit', tag, '--draft=false', '--latest'], repo)
+  console.log(`Published ${tag} to ${repo}`)
+}
+
 async function main() {
   const [command, arg] = process.argv.slice(2)
   if (command === 'version') return setVersion(arg)
   const version = await readVersion()
   if (command === 'validate') return console.log(`Release version: ${version}`)
+  if (command === 'publish-mac') return publishMac(path.resolve(arg), version)
   if (!process.env.GITHUB_REPOSITORY) throw new Error('GITHUB_REPOSITORY is required')
   if (command === 'plan') {
     const publish = planRelease(version, listReleases())

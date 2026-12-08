@@ -8,16 +8,31 @@ type Updater = Pick<AppUpdater,
   'on' | 'checkForUpdates' | 'downloadUpdate' | 'autoDownload' | 'autoInstallOnAppQuit' | 'disableWebInstaller' |
   'allowPrerelease' | 'allowDowngrade' | 'logger' | 'quitAndInstall'>
 
-/// Self-update is off in every build until LMCut publishes releases of its own
-/// to check against. Flip this once the release feed exists; the darwin and
-/// unpackaged exclusions at the call site stay either way.
-export const UPDATES_ENABLED: boolean = false
+/// The platforms whose packaged builds update themselves. Releases carry only
+/// the notarized macOS build (docs/releases.md); Windows and Linux join once
+/// releases carry their installers, since until then every check would fail.
+export const SELF_UPDATE_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(['darwin'])
+
+/// Squirrel.Mac installs an update only if its signature satisfies the running
+/// app's designated requirement. An ad-hoc build's requirement is its own code
+/// hash, which no later build matches, so only a Developer ID build can update.
+/// A bundle run from a mounted image or a translocated copy is read-only, and
+/// Squirrel cannot replace it either. `signature` is `codesign -dv --verbose=2`
+/// output for the bundle.
+export function canSelfUpdateMac(bundlePath: string, signature: string): boolean {
+  if (bundlePath.startsWith('/Volumes/') || bundlePath.includes('/AppTranslocation/')) return false
+  return /^Authority=Developer ID Application: /m.test(signature) && !/^TeamIdentifier=not set$/m.test(signature)
+}
 
 export function createUpdates(updater: Updater | null, lifecycle?: {
   installOnQuit: () => boolean
   skippedVersion?: () => string | undefined
   prepareRestart: (version: string) => Promise<void>
   quit: () => void
+  /// macOS only: hands the downloaded update to Squirrel.Mac, which verifies
+  /// and unpacks it and then replaces the app when it exits. Resolves once the
+  /// update is staged. Present means the platform installs through Squirrel.
+  stageInstall?: () => Promise<void>
 }) {
   let status: UpdateStatus = { phase: updater ? 'idle' : 'disabled' }
   let pending: Promise<void> | null = null
@@ -28,11 +43,34 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
   let cancellationToken: CancellationToken | undefined
   let automaticDownload = false
   let installing = false
+  let staged: { version: string, promise: Promise<boolean> } | undefined
   const automatic = () => lifecycle?.installOnQuit() !== false
   // A skipped release is still offered to a manual check; only the unattended
   // download and install-on-exit step aside for it.
   const unattended = (version: string | undefined) =>
     automatic() && (!version || lifecycle?.skippedVersion?.() !== version)
+
+  // Squirrel.Mac cannot be asked at exit: the process ends before it has
+  // verified and unpacked a bundle of this size. So the update is staged ahead,
+  // right after the download when it is to install unattended, or when the user
+  // chooses to restart.
+  //
+  // LANDMINE: Squirrel.Mac has no way to withdraw a staged update, so one staged
+  // while unattended installs at the next exit even if the user then turns the
+  // preference off or skips that version. Staging is therefore only started
+  // when the user's choice at that moment is to install.
+  function stage(version: string): Promise<boolean> {
+    const stageInstall = lifecycle?.stageInstall
+    if (!stageInstall) return Promise.resolve(true)
+    if (staged?.version === version) return staged.promise
+    const promise = stageInstall().then(() => true, (error: unknown) => {
+      console.warn('[updates] staging failed', error)
+      if (staged?.promise === promise) staged = undefined
+      return false
+    })
+    staged = { version, promise }
+    return promise
+  }
 
   if (updater) {
     updater.logger = console
@@ -80,7 +118,9 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
     downloadPending = (async () => {
       try {
         await updater.downloadUpdate(token)
-        return status.phase === 'ready'
+        if (status.phase !== 'ready') return false
+        if (unattended(version)) void stage(version)
+        return true
       } catch (error) {
         if (token.cancelled) status = { phase: 'available', version }
         else {
@@ -121,6 +161,7 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
     preferenceChanged() {
       if (!unattended(status.version) && automaticDownload) cancellationToken?.cancel()
       else if (unattended(status.version) && status.phase === 'available') void download(true)
+      else if (unattended(status.version) && status.phase === 'ready' && status.version) void stage(status.version)
     },
     async download(): Promise<UpdateDownloadResult> {
       if (!updater || !status.version || !['available', 'error', 'downloading', 'ready'].includes(status.phase)) {
@@ -136,8 +177,16 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
       status = { ...ready, phase: 'restarting' }
       restartPending = (async (): Promise<UpdateRestartResult> => {
         try {
+          // Staging comes before saving: a refused update must leave the editor
+          // exactly as it was, not shut down and waiting for a quit.
+          if (lifecycle.stageInstall && !await stage(ready.version!)) {
+            status = ready
+            return 'install-failed'
+          }
           await lifecycle.prepareRestart(ready.version!)
-          lifecycle.quit()
+          // Squirrel relaunches the app itself once the staged update is in.
+          if (lifecycle.stageInstall) updater.quitAndInstall(true, true)
+          else lifecycle.quit()
           return 'restarting'
         } catch (error) {
           console.warn('[updates] restart preparation failed', error)
@@ -151,7 +200,9 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
     },
     /** Only call from Electron's final quit event, never from a UI button. */
     installOnQuit(exitCode: number) {
-      if (!updater || installing || exitCode !== 0) return
+      // Squirrel.Mac applies a staged update at exit by itself, and restart()
+      // has already handed over the relaunch.
+      if (!updater || installing || exitCode !== 0 || lifecycle?.stageInstall) return
       const restart = status.phase === 'restarting'
       if (!restart && (status.phase !== 'ready' || !unattended(status.version))) return
       installing = true

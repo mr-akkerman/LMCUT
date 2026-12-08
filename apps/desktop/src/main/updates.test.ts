@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createUpdates } from './updates.js'
+import { canSelfUpdateMac, createUpdates } from './updates.js'
 
 function setup(lifecycle?: Parameters<typeof createUpdates>[1]) {
   const engine = Object.assign(new EventEmitter(), {
@@ -316,5 +316,97 @@ describe('application updates', () => {
     updates.stop()
     await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
     expect(engine.checkForUpdates).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('macOS updates through Squirrel', () => {
+  function mac(enabled: () => boolean, stageInstall = vi.fn(async () => {})) {
+    const lifecycle = { installOnQuit: enabled, prepareRestart: vi.fn(async () => {}), quit: vi.fn(), stageInstall }
+    const { engine, updates } = setup(lifecycle)
+    engine.emit('update-available', { version: '0.2.0' })
+    engine.downloadUpdate.mockImplementation(async () => {
+      engine.emit('update-downloaded', { version: '0.2.0' })
+      return ['update.zip']
+    })
+    return { engine, updates, lifecycle }
+  }
+
+  it('stages an unattended update right after download and leaves the exit install to Squirrel', async () => {
+    const { engine, updates, lifecycle } = mac(() => true)
+    expect(await updates.download()).toBe('ready')
+    expect(lifecycle.stageInstall).toHaveBeenCalledOnce()
+    updates.installOnQuit(0)
+    expect(engine.quitAndInstall).not.toHaveBeenCalled()
+    expect(lifecycle.quit).not.toHaveBeenCalled()
+  })
+
+  it('does not stage when the user has not chosen to install, since a staged update cannot be withdrawn', async () => {
+    let enabled = false
+    const { updates, lifecycle } = mac(() => enabled)
+    expect(await updates.download()).toBe('ready')
+    expect(lifecycle.stageInstall).not.toHaveBeenCalled()
+    enabled = true
+    updates.preferenceChanged()
+    expect(lifecycle.stageInstall).toHaveBeenCalledOnce()
+  })
+
+  it('stages before saving on restart, then lets Squirrel quit and relaunch', async () => {
+    const order: string[] = []
+    const stageInstall = vi.fn(async () => { order.push('stage') })
+    const { engine, updates, lifecycle } = mac(() => false, stageInstall)
+    lifecycle.prepareRestart.mockImplementation(async () => { order.push('save') })
+    engine.quitAndInstall.mockImplementation(() => { order.push('install') })
+    expect(await updates.download()).toBe('ready')
+    expect(await updates.restart()).toBe('restarting')
+    expect(order).toEqual(['stage', 'save', 'install'])
+    expect(engine.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true)
+    expect(lifecycle.quit).not.toHaveBeenCalled()
+  })
+
+  it('stages a version once, sharing the background staging with a restart', async () => {
+    let staged!: () => void
+    const stageInstall = vi.fn(() => new Promise<void>(resolve => { staged = resolve }))
+    const { updates } = mac(() => true, stageInstall)
+    expect(await updates.download()).toBe('ready')
+    const restart = updates.restart()
+    staged()
+    expect(await restart).toBe('restarting')
+    expect(stageInstall).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the editor untouched when Squirrel refuses the update, and stages afresh on retry', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const stageInstall = vi.fn().mockRejectedValueOnce(new Error('code signature mismatch')).mockResolvedValueOnce(undefined)
+    const { engine, updates, lifecycle } = mac(() => false, stageInstall)
+    expect(await updates.download()).toBe('ready')
+    expect(await updates.restart()).toBe('install-failed')
+    expect(lifecycle.prepareRestart).not.toHaveBeenCalled()
+    expect(engine.quitAndInstall).not.toHaveBeenCalled()
+    expect(updates.status()).toEqual({ phase: 'ready', version: '0.2.0' })
+    expect(await updates.restart()).toBe('restarting')
+    expect(stageInstall).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('which macOS builds can update themselves', () => {
+  const developerId = [
+    'Executable=/Applications/LMCut.app/Contents/MacOS/LMCut',
+    'Authority=Developer ID Application: Example Ltd (AAAAAAAAAA)',
+    'Authority=Developer ID Certification Authority',
+    'Authority=Apple Root CA',
+    'TeamIdentifier=AAAAAAAAAA',
+  ].join('\n')
+  const adHoc = ['Executable=/Applications/LMCut.app/Contents/MacOS/LMCut', 'Signature=adhoc', 'TeamIdentifier=not set'].join('\n')
+
+  it('updates a Developer ID build installed where Squirrel can replace it', () => {
+    expect(canSelfUpdateMac('/Applications/LMCut.app', developerId)).toBe(true)
+    expect(canSelfUpdateMac('/Users/u/Applications/LMCut.app', developerId)).toBe(true)
+  })
+
+  it('leaves out ad-hoc builds, unsigned output and read-only copies', () => {
+    expect(canSelfUpdateMac('/Applications/LMCut.app', adHoc)).toBe(false)
+    expect(canSelfUpdateMac('/Applications/LMCut.app', '')).toBe(false)
+    expect(canSelfUpdateMac('/Volumes/LMCut/LMCut.app', developerId)).toBe(false)
+    expect(canSelfUpdateMac('/private/var/folders/x/AppTranslocation/ABC/d/LMCut.app', developerId)).toBe(false)
   })
 })

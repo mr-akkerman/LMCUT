@@ -47,37 +47,64 @@ Gatekeeper opens it without a prompt. The maintainer builds it on a machine
 that holds the certificate: `npm run package:mac:notarized --workspace
 apps/desktop`, with `LMCUT_MAC_IDENTITY` set to the certificate's full name and
 `LMCUT_NOTARY_PROFILE` to a `notarytool store-credentials` keychain profile.
-It signs with the hardened runtime, notarizes and staples the app, builds the
-DMG around it, then signs, notarizes and staples the DMG
-(`scripts/package-mac-notarized.mjs`). Only arm64 ships: the runner, the ffmpeg
-sidecar and the from-source LGPL libraries are Apple Silicon.
+electron-builder signs the app with the hardened runtime, its `afterSign` hook
+(`scripts/mac-notarize.mjs`) notarizes and staples it, and electron-builder
+then packs the update zip, its blockmap and `latest-mac.yml` around the
+stapled app. The script checks that the zip unpacks to a validly signed,
+stapled app, builds the DMG around the same app, then signs, notarizes and
+staples the DMG (`scripts/package-mac-notarized.mjs`). Only arm64 ships: the
+runner, the ffmpeg sidecar and the from-source LGPL libraries are Apple
+Silicon.
 
-CI holds no certificate and makes an ad-hoc signed build (`identity: "-"`).
-Ad-hoc rather than unsigned keeps the seal consistent after electron-builder
-rewrites Electron's bundle, so Gatekeeper reports an unidentified developer
-instead of "damaged": allow it once under System Settings → Privacy & Security
-→ Open Anyway, or run `xattr -dr com.apple.quarantine`. A release whose Mac
-asset came from CI says so in its notes and carries both steps; replace the
-asset with a notarized build when one can be made.
+CI holds no certificate and makes an ad-hoc signed DMG (`identity: "-"`), with
+no update zip. Ad-hoc rather than unsigned keeps the seal consistent after
+electron-builder rewrites Electron's bundle, so Gatekeeper reports an
+unidentified developer instead of "damaged": allow it once under System
+Settings → Privacy & Security → Open Anyway, or run
+`xattr -dr com.apple.quarantine`.
 
-macOS cannot self-update: Squirrel.Mac installs only a build satisfying the
-running app's designated requirement, and an ad-hoc requirement is that build's
-own code hash. Main passes no updater on darwin.
+## Publishing a macOS release
 
-## Auto-update (Windows and Linux)
+Releases currently carry the notarized macOS build only, published from the
+maintainer's machine before the version reaches `main`:
 
-**Currently off in every build.** `UPDATES_ENABLED` in `src/main/updates.ts` is
-`false` until LMCut has a release feed of its own, so no build checks for,
-downloads or installs an update. The rest of this section describes what
-happens once it is set to `true`.
+1. Bump the version on `dev`, commit and push.
+2. `npm run package:mac:notarized --workspace apps/desktop` (above).
+3. `npm run release:mac --workspace apps/desktop`. `release.mjs publish-mac`
+   checks that `release/` holds the DMG, the zip, its blockmap and a
+   `latest-mac.yml` naming this version and the zip's size and SHA-512, and
+   that the checked-out commit is on GitHub. It creates a draft `v<version>` at
+   that commit, uploads the four files, then publishes it as Latest. Installed
+   copies see it only then.
+4. Merge to `main`. CI's `release-plan` finds the version released and leaves
+   it alone.
 
-Packaged Windows/Linux builds use electron-updater against the public GitHub
-Release feed (`src/main/updates.ts`); dev, E2E and macOS builds do not check.
-Prereleases and downgrades are off. Checks run 5 s after startup and every six
-hours. An available update shows as a start-screen button and an "Update
-available" status-bar pill; neither interrupts work, and showing them only
-reads status. Clicking either opens the same dialog as Help → Check for
-Updates, which is the explicit check.
+Pushing a new version to `main` first lets CI publish its own ad-hoc build,
+which installed copies cannot update to (below): it has no update zip, and its
+signature does not match theirs.
+
+## Auto-update
+
+Packaged builds of the platforms in `SELF_UPDATE_PLATFORMS`
+(`src/main/updates.ts`) check the public GitHub Release feed with
+electron-updater; dev and E2E runs never do. Today that is macOS alone:
+Windows and Linux join once releases carry their installers, since until then
+every check would fail. The feed is electron-builder.yml's `publish` target,
+written into the app as `app-update.yml`.
+
+On macOS only a Developer ID build updates (`canSelfUpdateMac`): Squirrel.Mac
+installs only an update whose signature satisfies the running app's designated
+requirement, and an ad-hoc requirement is that build's own code hash, which no
+later build matches. A copy run from the mounted DMG or a translocated path is
+read-only and is left out too. The rest of these builds show "Automatic updates
+are unavailable" and link the releases page.
+
+Prereleases and downgrades are off, so the `content-*` prereleases that carry
+downloadable tools are never offered as app updates. Checks run 5 s after
+startup and every six hours. An available update shows as a start-screen
+button and an "Update available" status-bar pill; neither interrupts work, and
+showing them only reads status. Clicking either opens the same dialog as Help
+→ Check for Updates, which is the explicit check.
 
 - `auto_install_updates_on_quit` (General settings, default on): downloads in
   the background and installs on normal exit, after the autosave flush, without
@@ -85,14 +112,25 @@ Updates, which is the explicit check.
   running background download; turning it on downloads a known update.
 - "Download and install" downloads explicitly, then saves and restarts.
   "Update and restart" blocks the UI while saving, exits normally, and the
-  final quit event installs with relaunch. A failed save keeps the project open
-  and the update available. A version-bound, one-use `update-resume.json`
+  update installs with relaunch. A failed save keeps the project open and the
+  update available. A version-bound, one-use `update-resume.json`
   (`updateResume.ts`) restores the exact project or start screen without
   touching the reopen-on-launch preference.
 - "Skip this version" stores `skipped_update_version`: both indicators hide it
   and background download and exit install step aside. Help → Check for
   Updates still offers it, and downloading from there clears the skip. A newer
   release is never covered by an older skip. "Later" only closes the dialog.
+
+On macOS electron-updater downloads the zip and serves it to Squirrel.Mac from
+a local server; Squirrel verifies the signature, unpacks the app and replaces
+the bundle once the app exits. It cannot do that within the exit itself, so the
+update is staged ahead: right after the download when it is to install
+unattended, or before saving when the user chooses "Update and restart". If
+Squirrel refuses the update, the restart stops before anything is saved and
+the dialog says so. A staged update cannot be withdrawn, so turning the
+preference off or skipping the version after it was staged still installs it
+at the next exit. After the first update the downloaded zip is kept, and later
+updates download only the blocks that changed.
 
 Windows updates show the NSIS progress page without location or mode choices
 and close on success; only update-and-restart relaunches. File replacement is
@@ -116,7 +154,15 @@ shortcut on every update, and the app stamps it back at launch (ADR 0163).
 ## Manual release check
 
 Unit tests and manifest checks do not cover the installed-app path. When the
-updater changes, install the current Windows/Linux packages (AppImage and
-.deb), publish a higher patch, and exercise check, download and exit install,
-including network failure/retry and an export running during download; confirm
-the project reopens and the new version reports.
+updater changes, build two versions with `package:mac:notarized`, passing
+`-c.publish.host=127.0.0.1:<port> -c.publish.protocol=http` to both and
+`-c.extraMetadata.version=<higher>` to the second. On that port, serve the
+second build's `release/` files the way GitHub does for a custom host:
+`/api/v3/repos/<owner>/<repo>/releases/latest` answers `{"tag_name":
+"v<higher>"}`, `/<owner>/<repo>/releases.atom` lists that tag, and
+`/<owner>/<repo>/releases/download/v<higher>/<file>` serves the files. Copy the
+first build's app into a writable folder and open it. Exercise check, background download and exit install, then
+"Update and restart" from a fresh copy, including a network failure and retry;
+confirm the project reopens and the new version reports. On Windows and Linux,
+once releases carry them, install the current packages and exercise the same
+path against a higher patch.

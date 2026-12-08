@@ -504,6 +504,7 @@ const enUS = {
     ready_auto: 'Choose Later to keep working. The update will install when you close the app, without reopening it.',
     ready_manual: 'Choose Later to keep working. You can return to the update from the Help menu, or the update icon on the start screen or in the editor’s status bar.',
     'not-ready': 'The update is not ready yet. Please wait for the download to finish.',
+    'install-failed': 'macOS could not prepare the update for installation. The app has not restarted. Try again, or download the new version from the releases page.',
     'save-failed': 'Could not save your work state. The app has not restarted. Check disk space and project permissions, then try again.',
     disabled: 'Automatic updates are unavailable in this build. Download releases from the project page.',
     idle: 'Ready to check for updates.',

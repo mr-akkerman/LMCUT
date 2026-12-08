@@ -20,15 +20,15 @@ import { createLinuxHardwareDiagnostics } from './hardwareDiagnostics.js'
 import { createMacDecodeProbe } from './macDecodeProbe.js'
 import { Readable } from 'node:stream'
 import { createRequire } from 'node:module'
-import { execFile } from 'node:child_process'
-import { app, BrowserWindow, dialog, ipcMain, MessageChannelMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, screen, shell, utilityProcess } from 'electron'
+import { execFile, spawnSync } from 'node:child_process'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog, ipcMain, MessageChannelMain, Menu, nativeImage, nativeTheme, net, Notification, protocol, screen, shell, utilityProcess } from 'electron'
 import { createHash } from 'node:crypto'
 import { MotifCovers } from './motif/covers.js'
 import { BITMAP_CANVAS_RUNTIME_SOURCE } from './motif/bitmapCanvasRuntime.js'
 import { builtinMotifs, getMotifSource, motifRevision } from './motif/authoring.js'
 import { loadAllKeys, setKey, clearKey } from './keys.js'
 import electronUpdater from 'electron-updater'
-import { createUpdates, UPDATES_ENABLED } from './updates.js'
+import { canSelfUpdateMac, createUpdates, SELF_UPDATE_PLATFORMS } from './updates.js'
 import { createUpdateResume } from './updateResume.js'
 import { mediaMimeForExt } from './mediaMime.js'
 import { nodeAtomicWriteIo, writeFileAtomic } from './atomicWrite.js'
@@ -1439,11 +1439,9 @@ app.whenReady().then(async () => {
     platform: process.platform,
     arch: process.arch,
   }))
-  // Unpackaged dev/E2E runs never contact the release provider, and neither
-  // does macOS: its build is ad-hoc signed (electron-builder.yml §mac), and
-  // Squirrel.Mac installs only an update whose signature satisfies the running
-  // app's designated requirement — for ad-hoc that is this build's own code
-  // hash, so no later build can. The Help dialog says so and links the releases
+  // Unpackaged dev/E2E runs never contact the release provider. On macOS only
+  // a Developer ID build can install an update (canSelfUpdateMac), so CI's
+  // ad-hoc DMG stays out; the Help dialog then says so and links the releases
   // page.
   const resumePath = path.join(app.getPath('userData'), 'update-resume.json')
   const updateResume = createUpdateResume({
@@ -1453,8 +1451,9 @@ app.whenReady().then(async () => {
     clear: () => fs.rmSync(resumePath, { force: true }),
   })
   const resumeAfterUpdate = updateResume.take()
-  const updates = createUpdates(UPDATES_ENABLED && app.isPackaged && process.platform !== 'darwin'
-    ? electronUpdater.autoUpdater : null, {
+  const selfUpdates = app.isPackaged && SELF_UPDATE_PLATFORMS.has(process.platform)
+    && (process.platform !== 'darwin' || macBundleCanSelfUpdate())
+  const updates = createUpdates(selfUpdates ? electronUpdater.autoUpdater : null, {
     installOnQuit: () => appSettings.get().auto_install_updates_on_quit !== false,
     skippedVersion: () => appSettings.get().skipped_update_version,
     prepareRestart: async version => {
@@ -1472,6 +1471,22 @@ app.whenReady().then(async () => {
       }
     },
     quit: () => app.quit(),
+    // electron-updater has by now pointed Squirrel.Mac's feed at the local
+    // server it serves the downloaded zip from; this asks Squirrel to take it.
+    stageInstall: process.platform === 'darwin' ? () => new Promise<void>((resolve, reject) => {
+      const settle = () => {
+        nativeUpdater.off('update-downloaded', staged)
+        nativeUpdater.off('update-not-available', missing)
+        nativeUpdater.off('error', failed)
+      }
+      const staged = () => { settle(); resolve() }
+      const missing = () => { settle(); reject(new Error('Squirrel found no update at the local feed')) }
+      const failed = (error: Error) => { settle(); reject(error) }
+      nativeUpdater.on('update-downloaded', staged)
+      nativeUpdater.on('update-not-available', missing)
+      nativeUpdater.on('error', failed)
+      nativeUpdater.checkForUpdates()
+    }) : undefined,
   })
   ipcMain.handle('updates:status', () => updates.status())
   updatePreferenceChanged = () => updates.preferenceChanged()
@@ -3122,6 +3137,13 @@ app.on('before-quit', (event) => {
  *  waiting to retry its save) or a transcription / description job. */
 function quitNeedsConfirm(): boolean {
   return !!tsHost?.exportJobs?.isActive() || (computeJobs?.running() ?? 0) > 0
+}
+
+/** Reads the running bundle's signature; codesign prints it on stderr. */
+function macBundleCanSelfUpdate(): boolean {
+  const bundle = path.resolve(app.getPath('exe'), '../../..')
+  const result = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8', timeout: 5_000 })
+  return canSelfUpdateMac(bundle, result.stderr ?? '')
 }
 
 /** The one question every way of quitting asks (window close, app quit, update
