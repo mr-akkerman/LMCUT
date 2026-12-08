@@ -51,14 +51,15 @@ export async function recoverInterruptedImports(
 
 /** Read the display rotation of video imported before probes reported it.
  * Without it a phone's portrait clip previews and exports on its side. Each
- * item is probed once: the answer, 0 included, is stored on the item. */
+ * item is probed once: the answer, 0 included, is stored on the item. A value
+ * that is not a quarter turn (a hand-edited project) is read again. */
 export async function backfillVideoRotation(
   deps: Pick<MediaImportDeps, 'actor' | 'compute' | 'statPath' | 'importGeneration' | 'workspaceDir'>,
   report: (mediaId: string, error: unknown) => void,
 ): Promise<void> {
   const assertCurrent = captureImportSession(deps)
   const items = Object.values(deps.actor.snapshot().media_pool)
-    .filter(item => item.metadata.video != null && item.metadata.video.rotation === undefined)
+    .filter(item => item.metadata.video != null && !knownTurn(item.metadata.video.rotation))
   for (const item of items) {
     assertCurrent()
     try {
@@ -67,11 +68,17 @@ export async function backfillVideoRotation(
       const probed = JSON.parse(await deps.compute.probeMedia(item.path_abs)) as MediaItem
       assertCurrent()
       const current = deps.actor.snapshot().media_pool[item.id]
-      if (!current || current.path_abs !== item.path_abs || current.metadata.video?.rotation !== undefined) continue
-      deps.actor.dispatch('set_media_rotation', { media: item.id, rotation: probed.metadata.video?.rotation ?? 0 })
+      if (!current || current.path_abs !== item.path_abs || knownTurn(current.metadata.video?.rotation)) continue
+      // A probe without ffprobe answers with no video at all; storing 0 then
+      // would keep the clip sideways for good, so it is read again next open.
+      const rotation = probed.metadata.video?.rotation
+      if (!knownTurn(rotation)) { report(item.id, new Error('the probe reported no video stream')); continue }
+      deps.actor.dispatch('set_media_rotation', { media: item.id, rotation })
     } catch (error) {
       assertCurrent()
       report(item.id, error)
     }
   }
 }
+
+const knownTurn = (rotation: unknown): boolean => rotation === 0 || rotation === 90 || rotation === 180 || rotation === 270

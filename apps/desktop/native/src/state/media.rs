@@ -105,8 +105,23 @@ pub struct VideoStreamMeta {
     /// what every decoder produces; `display_size` gives the size as seen.
     /// `None` on media probed before LMCut read it, so a reopened project can
     /// tell "upright" (`Some(0)`) from "not known yet".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "quarter_turn"
+    )]
     pub rotation: Option<u16>,
+}
+
+/// Reads `rotation` from a project file without trusting it: anything but a
+/// quarter turn reads as unknown, so one malformed item cannot fail the
+/// batch of media it travels with (and is probed again on the next open).
+fn quarter_turn<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    let raw = <Option<serde_json::Value> as Deserialize>::deserialize(d)?;
+    Ok(raw
+        .and_then(|v| v.as_u64())
+        .filter(|r| matches!(r, 0 | 90 | 180 | 270))
+        .map(|r| r as u16))
 }
 
 impl VideoStreamMeta {
@@ -151,5 +166,30 @@ mod tests {
             item.decode_route,
             DecodeRoute::DirectExport { quick_proxy: None }
         );
+    }
+
+    #[test]
+    fn a_malformed_rotation_reads_as_unknown_instead_of_failing_the_item() {
+        let video = |rotation: serde_json::Value| {
+            let json = serde_json::json!({
+                "width": 1920, "height": 1080, "fps_num": 30, "fps_den": 1,
+                "codec": "h264", "pix_fmt": "yuv420p", "rotation": rotation
+            });
+            serde_json::from_value::<VideoStreamMeta>(json)
+                .unwrap()
+                .rotation
+        };
+        assert_eq!(video(serde_json::json!(90)), Some(90));
+        assert_eq!(video(serde_json::json!(0)), Some(0));
+        for bad in [
+            serde_json::json!(-90),
+            serde_json::json!(45),
+            serde_json::json!("90"),
+            serde_json::json!(90.5),
+            serde_json::json!(70000),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(video(bad.clone()), None, "{bad}");
+        }
     }
 }

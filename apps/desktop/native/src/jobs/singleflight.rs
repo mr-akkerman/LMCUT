@@ -43,7 +43,7 @@ pub(super) async fn run(
 ) -> anyhow::Result<PathBuf> {
     let version = match kind {
         JobKind::Proxy => super::proxy::PROXY_FORMAT_VERSION,
-        JobKind::QuickProxy => 4,
+        JobKind::QuickProxy => 5,
         JobKind::Waveform => 4,
         JobKind::Conform => super::conform::CONFORM_FORMAT_VERSION,
         _ => 1,

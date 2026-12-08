@@ -110,3 +110,12 @@ it('leaves video whose rotation is already known unprobed', async () => {
   expect(probe).not.toHaveBeenCalled()
   expect(deps.actor.snapshot().media_pool[item.id].metadata.video?.rotation).toBe(0)
 })
+
+it('stores nothing when the probe saw no video, so the next open reads it again', async () => {
+  const { deps, item, probe } = videoSetup()
+  probe.mockImplementation(async () => JSON.stringify({ ...item, metadata: { ...item.metadata, video: null } }))
+  const report = vi.fn()
+  await backfillVideoRotation(deps, report)
+  expect(deps.actor.snapshot().media_pool[item.id].metadata.video?.rotation).toBeUndefined()
+  expect(report).toHaveBeenCalledOnce()
+})

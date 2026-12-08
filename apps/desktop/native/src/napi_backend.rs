@@ -336,6 +336,24 @@ impl Backend {
                     let _ = crate::jobs::commit_media_derivatives(&events, item.id, patch).await;
                 }
             }
+            // A quick proxy of an older recipe is cleared too: its name carries
+            // the recipe, and before q5 the transcode applied the display
+            // matrix, so its frames are already upright and the compositor
+            // would turn them again. The job below rebuilds it.
+            let quick = match &item.decode_route {
+                crate::state::DecodeRoute::DirectExport { quick_proxy }
+                | crate::state::DecodeRoute::Proxied { quick_proxy, .. }
+                | crate::state::DecodeRoute::NativeSw { quick_proxy, .. } => quick_proxy.as_ref(),
+                crate::state::DecodeRoute::Bypass => None,
+            };
+            let current = cache.quick_proxy(&item.file_hash_blake3);
+            if quick.is_some_and(|p| p.file_name() != current.file_name()) {
+                let patch = crate::state::MediaDerivativesPatch {
+                    quick_proxy_landed: Some(None),
+                    ..Default::default()
+                };
+                let _ = crate::jobs::commit_media_derivatives(&events, item.id, patch).await;
+            }
             crate::jobs::enqueue_for_media(
                 events.clone(),
                 self.log_slot.clone(),
