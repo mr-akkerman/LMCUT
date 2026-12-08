@@ -36,4 +36,4 @@ A test asserts the property it is about (order, cause, ownership, a bound the pr
 
 ### Code comments
 
-Before writing or editing a comment, read `docs/comment-style.md`.
+Write code comments in English only, whatever language the task or the conversation is in. Before writing or editing a comment, read `docs/comment-style.md`.
