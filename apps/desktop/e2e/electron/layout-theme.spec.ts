@@ -169,12 +169,13 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     const dialog = first.page.locator('.settings-panel--nav');
     const chooser = first.page.getByRole('combobox', { name: 'Layout theme', exact: true });
     const presets = [
-      ['1080p-standard', '1080p · Standard', 720, 12],
-      ['1080p-wide', '1080p · Relaxed', 900, 13.2],
-      ['2k-standard', '2K (1440p) · Standard', 864, 14.4],
-      ['2k-wide', '2K (1440p) · Relaxed', 1080, 15.84],
-      ['4k-standard', '4K · Standard', 1080, 18],
-      ['4k-wide', '4K · Relaxed', 1350, 19.8],
+      // --dialog-width-preferences (820px) times each preset's width scale.
+      ['1080p-standard', '1080p · Standard', 820, 12],
+      ['1080p-wide', '1080p · Relaxed', 1025, 13.2],
+      ['2k-standard', '2K (1440p) · Standard', 984, 14.4],
+      ['2k-wide', '2K (1440p) · Relaxed', 1230, 15.84],
+      ['4k-standard', '4K · Standard', 1230, 18],
+      ['4k-wide', '4K · Relaxed', 1538, 19.8],
     ] as const;
     for (const [id, label, width, fontSize] of presets) {
       await chooser.click();
@@ -211,9 +212,12 @@ test('layout themes resize typography and portal dialogs, fit a small window and
     await first.page.screenshot({ path: '../../.scratch/layout-themes/4k-wide-small-window.png' });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await first.page.getByRole('button', { name: 'New project', exact: true }).click();
-    const prompt = first.page.locator('.new-project-panel');
+    const prompt = first.page.locator('.project-create-panel');
     await expect(prompt).toBeVisible();
-    await expect.poll(async () => Math.round((await prompt.boundingBox())!.width)).toBe(825);
+    // --dialog-width-create at 4K Relaxed (860 × 1.875) is wider than this
+    // 1000px viewport, so the dialog takes the viewport less its margin, which
+    // is 32 UI px at this preset's 1.65 text scale.
+    await expect.poll(async () => Math.round((await prompt.boundingBox())!.width)).toBe(Math.round(1000 - 32 * 1.65));
     const form = await prompt.evaluate(el => {
       const r = el.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, height: innerHeight,

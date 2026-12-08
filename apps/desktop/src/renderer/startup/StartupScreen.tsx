@@ -5,7 +5,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,7 +29,6 @@ import { SettingsPanel } from "../settings/SettingsPanel";
 import { AppDialog } from "../components/AppDialog";
 import { AppInput } from "../components/AppInput";
 import { AppNumberField } from "../components/AppNumberField";
-import { AppSelect } from "../components/AppSelect";
 import { WindowControls } from "../components/WindowControls";
 import { DiagnosticReport } from '../app/DiagnosticReport';
 import { UpdateButton } from '../app/UpdateButton';
@@ -34,7 +36,10 @@ import { Button } from "@/components/ui/button";
 import {
   ChevronDownIcon,
   BugIcon,
+  ClapperboardIcon,
+  SearchIcon,
   ChevronUpIcon,
+  FolderIcon,
   FolderOpenIcon,
   GlobeIcon,
   PlusIcon,
@@ -54,8 +59,8 @@ import {
 import {
   DEFAULT_CANVAS,
   FPS_OPTIONS,
-  RESOLUTION_PRESETS,
   canvasSizeError,
+  formatFps,
   fpsLabel,
   resolutionLabel,
 } from "./canvasPresets";
@@ -67,6 +72,17 @@ import {
   isDeadRecentError,
 } from "./openError";
 import { AppIcon } from "@/components/AppIcon";
+import { onProjectFolderDropped } from "@/bridge/startup";
+import { isMac } from "../platform";
+import {
+  CANVAS_FORMATS,
+  SHORT_SIDES,
+  canvasSize,
+  matchCanvas,
+  shortSideLabel,
+  type CanvasFormatId,
+  type ShortSide,
+} from "./canvasFormats";
 
 interface Props {
   /// Called once the user has successfully picked or created a workspace.
@@ -87,6 +103,9 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   const [reportOpen, setReportOpen] = useState(false);
   const [keybindings, setKeybindings] = useState<KeybindingsMap>({});
   const [recentsExpanded, setRecentsExpanded] = useState(readRecentsExpanded);
+  const [recentQuery, setRecentQuery] = useState("");
+  const [newProjectFormat, setNewProjectFormat] = useState<CanvasFormatId | "custom" | null>(null);
+  const [dropActive, setDropActive] = useState(false);
   const toggleRecentsExpanded = useCallback(() => {
     const next = !recentsExpanded;
     setRecentsExpanded(next);
@@ -213,8 +232,106 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
     [t, runProtected, onWorkspaceReady, refreshRecents],
   );
 
+  const shownRecents = useMemo(() => {
+    if (recents === null) return [];
+    // The query filters only while its field is on screen: removing recents
+    // down to the collapsed count hides the field, and with it the filter.
+    const q = recents.length > COLLAPSED_RECENT_COUNT ? recentQuery.trim().toLowerCase() : "";
+    if (q) {
+      return recents.filter(
+        (r) => r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q),
+      );
+    }
+    return recentsExpanded ? recents : recents.slice(0, COLLAPSED_RECENT_COUNT);
+  }, [recents, recentQuery, recentsExpanded]);
+  const canSearchRecents = recents !== null && recents.length > COLLAPSED_RECENT_COUNT;
+
+  const startNewProject = useCallback((format: CanvasFormatId | "custom" | null) => {
+    setNewProjectFormat(format);
+    setNewProjectOpen(true);
+  }, []);
+
+  // The screen's two actions on the platform's own chords. Only while nothing
+  // sits on top of it: a dialog owns the keyboard. Some dialogs (Update) keep
+  // their open state to themselves, so the DOM is asked as well. Matched by
+  // physical key, so the chords work on any keyboard layout.
+  const overlayOpen = newProjectOpen || settingsOpen || reportOpen;
+  useEffect(() => {
+    if (overlayOpen) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const mod = isMac ? e.metaKey : e.ctrlKey;
+      if (!mod || e.altKey || e.shiftKey || e.repeat || busy) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      if (e.code === "KeyN") {
+        e.preventDefault();
+        startNewProject(null);
+      } else if (e.code === "KeyO") {
+        e.preventDefault();
+        void openWorkspaceFolder();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlayOpen, busy, startNewProject, openWorkspaceFolder]);
+
+  // A project folder dropped anywhere on the screen opens like Open project….
+  const openDroppedFolder = useCallback(
+    async (dropped: string) => {
+      setDropActive(false);
+      // A dropped project.json stands for the folder that holds it.
+      const picked = /[\\/]project\.json$/i.test(dropped)
+        ? dropped.replace(/[\\/]project\.json$/i, "")
+        : dropped;
+      await runProtected(
+        async () => {
+          await projectOpen(picked);
+          onWorkspaceReady();
+        },
+        (e) => describeOpenError(e, picked, t),
+      );
+    },
+    [runProtected, onWorkspaceReady, t],
+  );
+  // A dialog on top owns the screen: a drop under it opens nothing.
+  useEffect(
+    () => (overlayOpen ? undefined : onProjectFolderDropped((p) => void openDroppedFolder(p))),
+    [overlayOpen, openDroppedFolder],
+  );
+  const dragDepth = useRef(0);
+  // A drag that leaves through the window's drag region may skip dragleave;
+  // the drag's end always arrives, so it clears the overlay.
+  useEffect(() => {
+    const reset = () => {
+      dragDepth.current = 0;
+      setDropActive(false);
+    };
+    window.addEventListener("dragend", reset);
+    window.addEventListener("drop", reset);
+    return () => {
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("drop", reset);
+    };
+  }, []);
+  const isFileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+
   return (
-    <div className="startup-screen">
+    <div
+      className="startup-screen"
+      onDragEnter={(e) => {
+        if (!isFileDrag(e) || overlayOpen) return;
+        dragDepth.current += 1;
+        setDropActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (!isFileDrag(e)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDropActive(false);
+      }}
+      onDrop={() => {
+        dragDepth.current = 0;
+        setDropActive(false);
+      }}
+    >
       {/* Frameless window: the startup screen has no app header, so a
           slim strip along the top carries the drag region + caption
           buttons. */}
@@ -269,125 +386,178 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
         </button>
         <WindowControls />
       </div>
-      <div className="startup-panel">
-        {/* The two islands of the shell's Screening layout: the stage where
-            the player would be, the recents where its column is. */}
-        <div className="startup-stage">
-          <header className="startup-header">
-            {/* Decorative: the <h1> already announces the product name, so the
-                mark is aria-hidden to avoid a duplicate read-out. Served from
-                renderer/public — the same SVG the window favicon uses. */}
-            <span className="startup-logo-mark" aria-hidden="true">
-              <img
-                className="startup-logo"
-                src="./icons/icon.svg"
-                alt=""
-                width={44}
-                height={44}
-              />
-            </span>
-            <div className="startup-heading-text">
+
+      <div className="startup-home">
+        <div className="startup-home-inner">
+          <header className="startup-hero">
+            <div className="startup-hero-text">
               <h1>{t("app.title")}</h1>
               <p className="startup-subtitle">{t("startup.subtitle")}</p>
             </div>
-          </header>
-
-          <div className="startup-actions">
-            <button
-              type="button"
-              className="startup-action primary"
-              onClick={() => setNewProjectOpen(true)}
-              disabled={busy}
-            >
-              <AppIcon icon={PlusIcon} size="title" strokeWidth={1.5} aria-hidden />
-              <span className="startup-action-label">{t("startup.new_project")}</span>
-            </button>
-            <button
-              type="button"
-              className="startup-action"
-              onClick={openWorkspaceFolder}
-              disabled={busy}
-            >
-              <AppIcon icon={FolderOpenIcon} size="title" strokeWidth={1.5} aria-hidden />
-              <span className="startup-action-label">{t("startup.open_project")}</span>
-            </button>
-          </div>
-
-          {error && <p className="startup-error">{error}</p>}
-        </div>
-
-        <section className="startup-recent">
-          <div className="startup-recent-header">
-            <h2>{t("startup.recent_heading")}</h2>
-            {recents !== null && recents.length > COLLAPSED_RECENT_COUNT && (
+            <div className="startup-actions">
               <button
                 type="button"
-                className="startup-recent-toggle"
-                onClick={toggleRecentsExpanded}
-                aria-expanded={recentsExpanded}
+                className="startup-action"
+                onClick={openWorkspaceFolder}
+                disabled={busy}
               >
-                <span
-                  className="startup-recent-toggle-chevron"
-                  aria-hidden="true"
-                >
-                  {recentsExpanded ? (
-                    <AppIcon icon={ChevronUpIcon} size="body" />
-                  ) : (
-                    <AppIcon icon={ChevronDownIcon} size="body" />
-                  )}
-                </span>
-                {recentsExpanded
-                  ? t("startup.recent_show_less")
-                  : t("startup.recent_show_all", { count: recents.length })}
+                <AppIcon icon={FolderOpenIcon} size="title" strokeWidth={1.5} aria-hidden />
+                <span className="startup-action-label">{t("startup.open_project")}</span>
+                <kbd className="startup-kbd" aria-hidden="true">{chord("O")}</kbd>
               </button>
-            )}
-          </div>
-          {recents === null ? (
-            <p className="startup-recent-empty">{t("startup.recent_loading")}</p>
-          ) : recents.length === 0 ? (
-            <p className="startup-recent-empty">{t("startup.recent_empty")}</p>
-          ) : (
-            <ul className="startup-recent-list">
-              {(recentsExpanded
-                ? recents
-                : recents.slice(0, COLLAPSED_RECENT_COUNT)
-              ).map((entry) => (
-                <li key={entry.path}>
-                  <button
-                    type="button"
-                    className="startup-recent-item"
-                    onClick={() => openRecent(entry)}
-                    disabled={busy}
-                    title={entry.path}
-                  >
-                    <span className="startup-recent-name">{entry.name}</span>
-                    <span className="startup-recent-meta">
-                      {formatLastOpened(entry.last_opened, t)}
-                    </span>
-                    <span className="startup-recent-path">{entry.path}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="startup-recent-remove"
-                    onClick={async (e) => {
-                      e.stopPropagation();
-                      await recentsRemove(entry.path).catch(() => {});
-                      await refreshRecents();
-                    }}
-                    title={t("startup.recent_remove_hint")}
-                    aria-label={t("startup.recent_remove_hint")}
-                  >
-                    <AppIcon icon={XIcon} size="title" aria-hidden />
-                  </button>
-                </li>
+              <button
+                type="button"
+                className="startup-action primary"
+                onClick={() => startNewProject(null)}
+                disabled={busy}
+              >
+                <AppIcon icon={PlusIcon} size="title" strokeWidth={1.5} aria-hidden />
+                <span className="startup-action-label">{t("startup.new_project")}</span>
+                <kbd className="startup-kbd" aria-hidden="true">{chord("N")}</kbd>
+              </button>
+            </div>
+          </header>
+
+          {error && <p className="startup-error" role="alert">{error}</p>}
+
+          <section className="startup-formats" aria-labelledby="startup-formats-heading">
+            <h2 id="startup-formats-heading" className="startup-section-title">
+              {t("startup.formats_heading")}
+            </h2>
+            <div className="startup-format-grid">
+              {[...CANVAS_FORMATS.map((f) => f.id), "custom" as const].map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="startup-format"
+                  onClick={() => startNewProject(id)}
+                  disabled={busy}
+                >
+                  <span className="startup-format-stage" aria-hidden="true">
+                    <FormatGlyph format={id} />
+                  </span>
+                  <span className="startup-format-name">{t(`canvas_format.${id}`)}</span>
+                  <span className="startup-format-hint">
+                    {formatRatioLabel(id) ? `${formatRatioLabel(id)} · ` : ""}
+                    {t(`canvas_format.${id}_hint`)}
+                  </span>
+                </button>
               ))}
-            </ul>
-          )}
-        </section>
+            </div>
+          </section>
+
+          <section className="startup-recent" aria-labelledby="startup-recent-heading">
+            <div className="startup-recent-header">
+              <h2 id="startup-recent-heading" className="startup-section-title">
+                {t("startup.recent_heading")}
+              </h2>
+              {canSearchRecents && (
+                <label className="startup-recent-search">
+                  <AppIcon icon={SearchIcon} size="body" aria-hidden />
+                  <input
+                    type="search"
+                    value={recentQuery}
+                    onChange={(e) => setRecentQuery(e.target.value)}
+                    placeholder={t("startup.recent_search_placeholder")}
+                    aria-label={t("startup.recent_search_placeholder")}
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {canSearchRecents && !recentQuery.trim() && (
+                <button
+                  type="button"
+                  className="startup-recent-toggle"
+                  onClick={toggleRecentsExpanded}
+                  aria-expanded={recentsExpanded}
+                >
+                  {recentsExpanded
+                    ? t("startup.recent_show_less")
+                    : t("startup.recent_show_all", { count: recents!.length })}
+                  <span className="startup-recent-toggle-chevron" aria-hidden="true">
+                    {recentsExpanded ? (
+                      <AppIcon icon={ChevronUpIcon} size="body" />
+                    ) : (
+                      <AppIcon icon={ChevronDownIcon} size="body" />
+                    )}
+                  </span>
+                </button>
+              )}
+            </div>
+            {recents === null ? (
+              <p className="startup-recent-empty">{t("startup.recent_loading")}</p>
+            ) : recents.length === 0 ? (
+              <div className="startup-recent-empty">
+                <AppIcon icon={ClapperboardIcon} size="display" strokeWidth={1.25} aria-hidden />
+                <p>{t("startup.recent_empty")}</p>
+              </div>
+            ) : shownRecents.length === 0 ? (
+              <p className="startup-recent-empty">{t("startup.recent_no_match")}</p>
+            ) : (
+              <ul className="startup-recent-list">
+                {shownRecents.map((entry) => (
+                  <li key={entry.path}>
+                    <button
+                      type="button"
+                      className="startup-recent-item"
+                      onClick={() => openRecent(entry)}
+                      disabled={busy}
+                      title={entry.path}
+                    >
+                      <span
+                        className={`startup-recent-thumb tone-${toneOf(entry.name)}`}
+                        aria-hidden="true"
+                      >
+                        {monogram(entry.name)}
+                      </span>
+                      <span className="startup-recent-text">
+                        <span className="startup-recent-name">{entry.name}</span>
+                        <span className="startup-recent-meta">
+                          <span className="startup-recent-path">{parentLabel(entry.path)}</span>
+                          <span aria-hidden="true"> · </span>
+                          {formatLastOpened(entry.last_opened, t)}
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="startup-recent-remove"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        await recentsRemove(entry.path).catch(() => {});
+                        await refreshRecents();
+                      }}
+                      title={t("startup.recent_remove_hint")}
+                      aria-label={t("startup.recent_remove_hint")}
+                    >
+                      <AppIcon icon={XIcon} size="body" aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <footer className="startup-home-foot">
+            <span>{t("startup.drop_hint")}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <kbd className="startup-kbd">{chord(",")}</kbd> {t("settings.heading")}
+            </span>
+          </footer>
+        </div>
       </div>
+
+      {dropActive && (
+        <div className="startup-drop-overlay" aria-hidden="true">
+          <AppIcon icon={FolderOpenIcon} size="display" strokeWidth={1.25} />
+          <span>{t("startup.drop_overlay")}</span>
+        </div>
+      )}
 
       {newProjectOpen && (
         <NewProjectForm
+          initialFormat={newProjectFormat}
           onCancel={() => setNewProjectOpen(false)}
           onCreated={() => {
             setNewProjectOpen(false);
@@ -409,10 +579,62 @@ export function StartupScreen({ onWorkspaceReady }: Props) {
   );
 }
 
+/// The chord a start-screen action answers to, as the platform writes it.
+function chord(key: string): string {
+  return isMac ? `⌘${key}` : `Ctrl+${key}`;
+}
+
+/// Up to two letters for a recent project's tile: the initials of its first two
+/// words, else its first two characters.
+export function monogram(name: string): string {
+  const words = name.trim().split(/[\s_\-.]+/).filter(Boolean);
+  const letters =
+    words.length >= 2 ? `${words[0]![0]}${words[1]![0]}` : (words[0] ?? "").slice(0, 2);
+  return letters.toUpperCase() || "·";
+}
+
+/// A stable tone for a recent project's tile, from its name, so a project keeps
+/// its colour from one launch to the next.
+export function toneOf(name: string): number {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return h % RECENT_TONES;
+}
+const RECENT_TONES = 6;
+
+/// The folder a project sits in, kept short: its last two segments.
+export function parentLabel(path: string): string {
+  const sep = path.includes("\\") ? "\\" : "/";
+  const parts = path.split(/[\\/]+/).filter(Boolean);
+  parts.pop();
+  if (parts.length === 0) return path;
+  const tail = parts.slice(-2).join(sep);
+  return parts.length > 2 ? `…${sep}${tail}` : tail;
+}
+
+function formatRatioLabel(id: CanvasFormatId | "custom"): string | null {
+  const f = CANVAS_FORMATS.find((x) => x.id === id);
+  return f ? `${f.ratio[0]}:${f.ratio[1]}` : null;
+}
+
+/// An outline of a format's shape, drawn at its true proportions inside a
+/// square box; Custom is a dashed frame.
+export function FormatGlyph({ format }: { format: CanvasFormatId | "custom" }) {
+  const f = CANVAS_FORMATS.find((x) => x.id === format);
+  const [w, h] = f ? f.ratio : [4, 3];
+  const scale = 1 / Math.max(w, h);
+  return (
+    <span
+      className={f ? "format-glyph" : "format-glyph is-custom"}
+      style={{ width: `${w * scale * 100}%`, height: `${h * scale * 100}%` }}
+    />
+  );
+}
+
 /// How many recents to show before the disclosure toggle appears. Main caps
 /// the store at 10 (`main/recents.ts::MAX_RECENTS`), so the "expanded" view
-/// reveals at most 7 additional entries.
-const COLLAPSED_RECENT_COUNT = 3;
+/// reveals at most 6 additional entries.
+const COLLAPSED_RECENT_COUNT = 4;
 
 /// The recents disclosure is remembered for the window's session: it survives
 /// the hop back from the editor and a renderer reload, and a new window or app
@@ -436,30 +658,63 @@ function joinPath(parent: string, name: string): string {
   return `${trimmed}${sep}${name}`;
 }
 
+/// The integer rates offered as one click each; the NTSC rates sit behind More.
+const QUICK_RATE_DENS = 1;
+
 /// Exported for NewProjectForm.test.tsx (same arrangement as CanvasSection).
+/// Arrow keys inside a radio group move to the next choice and pick it, as a
+/// native radio group does. Disabled choices are skipped.
+function radioArrows(e: ReactKeyboardEvent<HTMLElement>) {
+  const step =
+    e.key === "ArrowRight" || e.key === "ArrowDown" ? 1
+    : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1
+    : 0;
+  if (step === 0) return;
+  const radios = Array.from(
+    e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'),
+  );
+  if (radios.length === 0) return;
+  const at = radios.indexOf(document.activeElement as HTMLButtonElement);
+  const next = radios[(at + step + radios.length) % radios.length];
+  if (!next) return;
+  e.preventDefault();
+  next.focus();
+  next.click();
+}
+
 export function NewProjectForm({
+  initialFormat = null,
   onCancel,
   onCreated,
 }: {
+  /// The format the start screen's format row picked, or null for the default.
+  initialFormat?: CanvasFormatId | "custom" | null;
   onCancel: () => void;
   onCreated: () => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
   const [parentFolder, setParentFolder] = useState<string>("");
-  /// Size and rate are authored separately, exactly as Settings › Canvas does it:
-  /// they are independent decisions (a 4K project is not automatically a 60 fps
-  /// one), and the cross product of the two ladders is 48 entries nobody wants to
-  /// scroll. `DEFAULT_CANVAS` is the opening pair both surfaces agree on.
-  const [size, setSize] = useState<{ width: number; height: number }>({
-    width: DEFAULT_CANVAS.width,
-    height: DEFAULT_CANVAS.height,
-  });
-  const [customSize, setCustomSize] = useState(false);
+  /// Shape and size are two choices: the format (where the film is watched) and
+  /// the resolution (its short side). Custom leaves the grid for typed sizes.
+  /// The rate is a separate decision, as in Settings › Canvas: a 4K project is
+  /// not automatically a 60 fps one.
+  const defaults = matchCanvas(DEFAULT_CANVAS) ?? { format: "landscape" as const, side: 1080 as const };
+  const [format, setFormat] = useState<CanvasFormatId | "custom">(
+    initialFormat ?? defaults.format,
+  );
+  const [side, setSide] = useState<ShortSide>(defaults.side);
+  const [customSize, setCustomSize] = useState<{ width: number; height: number }>(() =>
+    canvasSize(
+      initialFormat && initialFormat !== "custom" ? initialFormat : defaults.format,
+      defaults.side,
+    ),
+  );
   const [fps, setFps] = useState<{ num: number; den: number }>({
     num: DEFAULT_CANVAS.fpsNum,
     den: DEFAULT_CANVAS.fpsDen,
   });
+  const [moreRates, setMoreRates] = useState(false);
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -501,21 +756,33 @@ export function NewProjectForm({
     }
   }, [t, parentFolder]);
 
+  const isCustom = format === "custom";
+  const size = isCustom ? customSize : canvasSize(format, side);
+  const chooseFormat = (next: CanvasFormatId | "custom") => {
+    // Custom is a MODE, not a size: its fields start from whatever size was
+    // last shown, so switching to it never jumps the preview.
+    if (next === "custom") setCustomSize(size);
+    setFormat(next);
+  };
+
   const nameValidationKey = validateProjectName(name);
   /// Same rule as Settings › Canvas, from the same validator. There is no Apply
   /// button here to hold a bad size back — nothing exists until Create — so an
   /// invalid size gates Create instead.
-  const sizeFault = customSize ? canvasSizeError(size.width, size.height) : null;
+  const sizeFault = isCustom ? canvasSizeError(size.width, size.height) : null;
   const sizeError =
     sizeFault === null ? null : t(sizeFault.key, sizeFault.params ?? {});
-  const resolutionValue = customSize
-    ? "custom"
-    : `${size.width}x${size.height}`;
   const canCreate =
     !busy && !nameValidationKey && parentFolder.length > 0 && sizeError === null;
   const previewPath = name.trim() && parentFolder
     ? joinPath(parentFolder, name.trim())
     : null;
+
+  const quickRates = FPS_OPTIONS.filter((f) => f.den === QUICK_RATE_DENS)
+    .slice()
+    .sort((a, b) => a.num - b.num);
+  const ntscRates = FPS_OPTIONS.filter((f) => f.den !== QUICK_RATE_DENS);
+  const showNtsc = moreRates || fps.den !== QUICK_RATE_DENS;
 
   const submit = useCallback(async () => {
     if (!canCreate) return;
@@ -539,158 +806,255 @@ export function NewProjectForm({
       setSubmitError(describeCreateError(e, previewPath ?? "", t));
       setBusy(false);
     }
-  }, [canCreate, parentFolder, name, size, fps, previewPath, t, onCreated]);
+  }, [canCreate, parentFolder, name, size.width, size.height, fps, previewPath, t, onCreated]);
+
+  const orientation =
+    size.width === size.height
+      ? t("new_project.orientation_square")
+      : size.width > size.height
+        ? t("new_project.orientation_landscape")
+        : t("new_project.orientation_vertical");
 
   return (
     <AppDialog
       title={t("new_project.title")}
       onClose={busy ? undefined : onCancel}
       showClose={false}
-      panelClassName="new-project-panel"
+      panelClassName="project-create-panel"
     >
-        <label className="new-project-row">
-          <span>{t("new_project.name")}</span>
-          <AppInput
-            value={name}
-            placeholder={t("new_project.name_placeholder")}
-            ariaLabel={t("new_project.name")}
-            onValueChange={setName}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && canCreate) {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-            spellCheck={false}
-            disabled={busy}
-            autoFocus
-          />
-          {nameValidationKey && name.length > 0 && (
-            <span className="new-project-validation">
-              {t(nameValidationKey)}
-            </span>
-          )}
-        </label>
-
-        <div className="new-project-row">
-          <span>{t("new_project.parent_folder")}</span>
-          <div className="new-project-folder">
-            <span
-              className="new-project-folder-path"
-              title={parentFolder}
-            >
-              {parentFolder || t("new_project.parent_folder_placeholder")}
-            </span>
-            <Button onClick={pickParent} disabled={busy}>
-              {t("new_project.choose_folder")}
-            </Button>
-          </div>
-        </div>
-
-        {previewPath && (
-          <p className="new-project-preview" title={previewPath}>
-            <span aria-hidden="true">→ </span>
-            {previewPath}
-          </p>
-        )}
-
-        <div className="new-project-row">
-          <span>{t("new_project.resolution")}</span>
-          <AppSelect
-            value={resolutionValue}
-            onValueChange={(v) => {
-              // Custom is a MODE, not a size: it reveals the fields and keeps
-              // whatever size was last shown as their starting point.
-              if (v === "custom") {
-                setCustomSize(true);
-                return;
-              }
-              setCustomSize(false);
-              const [w, h] = v.split("x");
-              setSize({ width: Number(w), height: Number(h) });
-            }}
-            disabled={busy}
-            ariaLabel={t("new_project.resolution")}
-            options={[
-              ...RESOLUTION_PRESETS.map((r) => ({
-                value: `${r.width}x${r.height}`,
-                label: resolutionLabel(r),
-              })),
-              { value: "custom", label: t("new_project.resolution_custom") },
-            ]}
-          />
-        </div>
-
-        {customSize && (
-          <div className="new-project-row">
-            <span>{t("new_project.custom_size")}</span>
-            <div className="new-project-size-fields">
-              {/* Deliberately NO min/max on the fields, for the reason Settings ›
-                  Canvas gives: Base UI clamps the value it reports while leaving the
-                  typed text alone, so a typed 9000 would read 9000 and create 7680.
-                  One authority (the validator), one visible message. */}
-              <AppNumberField
-                value={size.width}
-                disabled={busy}
-                step={2}
-                align="center"
-                ariaLabel={t("new_project.width")}
-                onValueChange={(v) => setSize((s) => ({ ...s, width: v }))}
-              />
-              <span aria-hidden="true">×</span>
-              <AppNumberField
-                value={size.height}
-                disabled={busy}
-                step={2}
-                align="center"
-                ariaLabel={t("new_project.height")}
-                onValueChange={(v) => setSize((s) => ({ ...s, height: v }))}
-              />
-            </div>
-            {sizeError !== null && (
-              <span className="new-project-validation" role="alert">
-                {sizeError}
+      <div
+        className="project-create"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canCreate) {
+            e.preventDefault();
+            void submit();
+          }
+        }}
+      >
+        <div className="project-create-form">
+          <label className="project-create-field">
+            <span className="project-create-label">{t("new_project.name")}</span>
+            <AppInput
+              className="project-create-name"
+              value={name}
+              placeholder={t("new_project.name_placeholder")}
+              ariaLabel={t("new_project.name")}
+              onValueChange={setName}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canCreate) {
+                  e.preventDefault();
+                  void submit();
+                }
+              }}
+              spellCheck={false}
+              disabled={busy}
+              autoFocus
+            />
+            {nameValidationKey && name.length > 0 && (
+              <span className="new-project-validation">
+                {t(nameValidationKey)}
               </span>
             )}
-          </div>
-        )}
+          </label>
 
-        <div className="new-project-row">
-          <span>{t("new_project.frame_rate")}</span>
-          <AppSelect
-            value={`${fps.num}/${fps.den}`}
-            onValueChange={(v) => {
-              const [num, den] = v.split("/");
-              setFps({ num: Number(num), den: Number(den) });
-            }}
-            disabled={busy}
-            ariaLabel={t("new_project.frame_rate")}
-            options={FPS_OPTIONS.map((f) => ({
-              value: `${f.num}/${f.den}`,
-              label: fpsLabel(f, t),
-            }))}
-          />
+          <div className="project-create-field">
+            <span className="project-create-label" id="project-create-format">
+              {t("new_project.format")}
+            </span>
+            <div className="project-create-formats" role="radiogroup" aria-labelledby="project-create-format" onKeyDown={radioArrows}>
+              {[...CANVAS_FORMATS.map((f) => f.id), "custom" as const].map((id) => {
+                const f = CANVAS_FORMATS.find((x) => x.id === id);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={format === id}
+                    aria-label={
+                      f ? `${f.ratio[0]}:${f.ratio[1]} ${t(`canvas_format.${id}`)}` : t(`canvas_format.${id}`)
+                    }
+                    title={t(`canvas_format.${id}_hint`)}
+                    className={format === id ? "project-create-format is-on" : "project-create-format"}
+                    onClick={() => chooseFormat(id)}
+                    disabled={busy}
+                  >
+                    <span className="project-create-format-stage" aria-hidden="true">
+                      <FormatGlyph format={id} />
+                    </span>
+                    <span className="project-create-format-name" aria-hidden="true">
+                      {f ? `${f.ratio[0]}:${f.ratio[1]}` : t("canvas_format.custom")}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {isCustom ? (
+            <div className="project-create-field">
+              <span className="project-create-label">{t("new_project.custom_size")}</span>
+              <div className="new-project-size-fields">
+                {/* Deliberately NO min/max on the fields, for the reason Settings ›
+                    Canvas gives: Base UI clamps the value it reports while leaving the
+                    typed text alone, so a typed 9000 would read 9000 and create 7680.
+                    One authority (the validator), one visible message. */}
+                <AppNumberField
+                  value={customSize.width}
+                  disabled={busy}
+                  step={2}
+                  align="center"
+                  ariaLabel={t("new_project.width")}
+                  onValueChange={(v) => setCustomSize((s) => ({ ...s, width: v }))}
+                />
+                <span aria-hidden="true">×</span>
+                <AppNumberField
+                  value={customSize.height}
+                  disabled={busy}
+                  step={2}
+                  align="center"
+                  ariaLabel={t("new_project.height")}
+                  onValueChange={(v) => setCustomSize((s) => ({ ...s, height: v }))}
+                />
+              </div>
+              {sizeError !== null && (
+                <span className="new-project-validation" role="alert">
+                  {sizeError}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="project-create-field">
+              <span className="project-create-label" id="project-create-resolution">
+                {t("new_project.resolution")}
+              </span>
+              <div className="project-create-seg" role="radiogroup" aria-labelledby="project-create-resolution" onKeyDown={radioArrows}>
+                {SHORT_SIDES.map((s) => {
+                  const dims = canvasSize(format, s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      role="radio"
+                      aria-checked={side === s}
+                      aria-label={`${shortSideLabel(s)} (${resolutionLabel(dims)})`}
+                      title={resolutionLabel(dims)}
+                      className={side === s ? "is-on" : undefined}
+                      onClick={() => setSide(s)}
+                      disabled={busy}
+                    >
+                      {shortSideLabel(s)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="project-create-field">
+            <span className="project-create-label" id="project-create-rate">
+              {t("new_project.frame_rate")}
+            </span>
+            <div className="project-create-rates">
+              <div className="project-create-seg" role="radiogroup" aria-labelledby="project-create-rate" onKeyDown={radioArrows}>
+                {(showNtsc ? [...quickRates, ...ntscRates] : quickRates).map((f) => {
+                  const on = fps.num === f.num && fps.den === f.den;
+                  return (
+                    <button
+                      key={`${f.num}/${f.den}`}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={fpsLabel(f, t)}
+                      title={fpsLabel(f, t)}
+                      className={on ? "is-on" : undefined}
+                      onClick={() => setFps({ num: f.num, den: f.den })}
+                      disabled={busy}
+                    >
+                      {formatFps(f.num, f.den)}
+                    </button>
+                  );
+                })}
+              </div>
+              {fps.den === QUICK_RATE_DENS && (
+                <button
+                  type="button"
+                  className="project-create-more"
+                  aria-expanded={showNtsc}
+                  onClick={() => setMoreRates((v) => !v)}
+                  disabled={busy}
+                >
+                  {showNtsc ? t("new_project.fewer_rates") : t("new_project.more_rates")}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="project-create-field">
+            <span className="project-create-label">{t("new_project.parent_folder")}</span>
+            <div className="project-create-location">
+              <AppIcon icon={FolderIcon} size="title" strokeWidth={1.5} aria-hidden />
+              <span className="new-project-folder-path" title={parentFolder}>
+                {parentFolder || t("new_project.parent_folder_placeholder")}
+              </span>
+              <Button size="sm" onClick={pickParent} disabled={busy}>
+                {t("new_project.choose_folder")}
+              </Button>
+            </div>
+          </div>
         </div>
 
-        {submitError && (
-          <p className="new-project-error">{submitError}</p>
-        )}
-
-        <footer className="new-project-actions">
-          <Button size="lg" onClick={onCancel} disabled={busy}>
-            {t("new_project.cancel")}
-          </Button>
-          <Button
-            variant="default"
-            size="lg"
-            onClick={submit}
-            disabled={!canCreate}
-          >
-            {busy ? t("new_project.creating") : t("new_project.create")}
-          </Button>
-        </footer>
+        <aside className="project-create-summary">
+          <div className="project-create-stage" aria-hidden="true">
+            <CanvasPreview width={size.width} height={size.height} />
+          </div>
+          <div className="project-create-dims" data-testid="new-project-summary">
+            <strong>{resolutionLabel(size)}</strong>
+            <span>
+              {`${formatFps(fps.num, fps.den)} fps`} · {orientation}
+            </span>
+          </div>
+          <p className="project-create-path" title={previewPath ?? undefined}>
+            {previewPath
+              ? t("new_project.saved_to", { path: previewPath })
+              : t("new_project.name_needed")}
+          </p>
+          {submitError && <p className="new-project-error">{submitError}</p>}
+          <footer className="project-create-actions">
+            <Button size="lg" onClick={onCancel} disabled={busy}>
+              {t("new_project.cancel")}
+            </Button>
+            <Button variant="default" size="lg" onClick={submit} disabled={!canCreate}>
+              {busy ? t("new_project.creating") : t("new_project.create")}
+            </Button>
+          </footer>
+        </aside>
+      </div>
     </AppDialog>
   );
+}
+
+/// The canvas outline at its true proportions, fitted into the stage. Invalid
+/// custom sizes (zero, negative) draw nothing rather than a broken box.
+function CanvasPreview({ width, height }: { width: number; height: number }) {
+  if (!(width > 0 && height > 0)) return null;
+  const scale = 1 / Math.max(width, height);
+  return (
+    <span
+      className="project-create-canvas"
+      style={{ width: `${width * scale * 100}%`, height: `${height * scale * 100}%` }}
+    >
+      {aspectLabel(width, height)}
+    </span>
+  );
+}
+
+/// "16:9", "9:16", "1:1" for sizes that reduce to small terms, else the decimal ratio.
+function aspectLabel(width: number, height: number): string {
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const g = gcd(Math.round(width), Math.round(height)) || 1;
+  const w = Math.round(width) / g;
+  const h = Math.round(height) / g;
+  return w <= 32 && h <= 32 ? `${w}:${h}` : `${(width / height).toFixed(2)}:1`;
 }
 
 function formatLastOpened(iso: string, t: TFunction): string {

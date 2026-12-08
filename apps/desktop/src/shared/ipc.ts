@@ -474,7 +474,13 @@ export interface LmcutApi {
     act(label: string, action: WinAction): Promise<void>
     exists(label: string): Promise<boolean>
   }
-  media: { dropped(paths: string[]): Promise<void> }
+  media: {
+    dropped(paths: string[]): Promise<void>
+    /// A folder dropped on the start screen, for opening as a project. The
+    /// preload resolves the path (a File crossing the contextBridge loses it);
+    /// returns the unsubscribe.
+    onProjectFolderDropped(cb: (path: string) => void): () => void
+  }
   /// Startup notices the renderer pulls on mount (see AppNotice), plus the
   /// version identity behind the Help → About dialog (see AppVersions).
   app: {

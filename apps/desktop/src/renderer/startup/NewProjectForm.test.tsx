@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 //
 // Covers the New Project dialog's canvas half (exported from StartupScreen.tsx):
-// resolution and frame rate as two independent choices, the custom width/height
-// pair behind the "Custom" entry, and the size rule gating Create. The point of
-// the split is combinations the old single-preset list could not express — 4K at
-// 25 fps, or a vertical canvas — so those are what the cases create.
+// format, resolution and frame rate as independent choices, the custom
+// width/height pair behind the "Custom" format, and the size rule gating Create.
+// The cases create the combinations those choices exist for — 4K at 25 fps, a
+// vertical canvas, an NTSC rate.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,9 +30,6 @@ vi.mock("@/bridge/path", () => ({
 import i18n from "../i18n";
 import { NewProjectForm } from "./StartupScreen";
 
-// jsdom has no PointerEvent; Base UI's Select reads MouseEvent's client coords.
-(window as unknown as { PointerEvent: unknown }).PointerEvent = window.MouseEvent;
-
 const onCancel = vi.fn();
 const onCreated = vi.fn();
 
@@ -45,23 +42,9 @@ async function renderForm(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Project name"), "Demo");
 }
 
-/// Open a Base UI Select by keyboard, NOT `user.click`: a click on the trigger
-/// opens the popup only for the first Select touched in a given test file — every
-/// later one leaves it `aria-expanded="false"` and the assertions silently look at
-/// a closed popup.
-async function openSelect(user: ReturnType<typeof userEvent.setup>, name: string) {
-  const trigger = screen.getByRole("combobox", { name });
-  trigger.focus();
-  await user.keyboard("{Enter}");
-  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
-  return trigger;
-}
-
-async function pickOption(user: ReturnType<typeof userEvent.setup>, label: string) {
-  await user.pointer({
-    target: screen.getByRole("option", { name: label }),
-    keys: "[MouseLeft]",
-  });
+/// Choices are radio buttons (format, resolution, rate), named by what they make.
+async function pick(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole("radio", { name }));
 }
 
 /// Base UI's NumberField appends to whatever is already there, so clear first.
@@ -98,25 +81,47 @@ describe("NewProjectForm canvas", () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toContain(
-      "1920 × 1080",
-    );
-    expect(screen.getByRole("combobox", { name: "Frame rate" }).textContent).toContain("60 fps");
-    // The default is on the ladder, so the custom fields stay out of the way.
+    expect(screen.getByRole("radio", { name: "16:9 Landscape" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "1080p (1920 × 1080)" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "60 fps" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("new-project-summary").textContent).toContain("1920 × 1080");
+    // The default is on the grid, so the custom fields stay out of the way.
     expect(screen.queryByLabelText("Width")).toBeNull();
   });
 
-  /// The whole reason for the split: 4K at 25 fps was not a preset, so it was not
-  /// creatable at all — the user had to make a 4K30 project and then change the
-  /// rate in Settings before touching the timeline.
-  it("creates a combination the single preset list could not express", async () => {
+  it("moves through a choice group with the arrow keys", async () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "3840 × 2160");
-    await openSelect(user, "Frame rate");
-    await pickOption(user, "25 fps (PAL)");
+    screen.getByRole("radio", { name: "16:9 Landscape" }).focus();
+    await user.keyboard("{ArrowRight}");
+    const vertical = screen.getByRole("radio", { name: "9:16 Vertical" });
+    expect(vertical.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(vertical);
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(screen.getByRole("radio", { name: "Custom" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens on the format the start screen picked", async () => {
+    const user = userEvent.setup();
+    render(<NewProjectForm initialFormat="vertical" onCancel={onCancel} onCreated={onCreated} />);
+    await waitFor(() => expect(screen.getByText("C:\\Projects")).toBeTruthy());
+    await user.type(screen.getByLabelText("Project name"), "Demo");
+    await user.click(createButton());
+
+    await waitFor(() => expect(ipc.projectNewWorkspace).toHaveBeenCalledTimes(1));
+    expect(ipc.projectNewWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ canvas: { width: 1080, height: 1920, fpsNum: 60, fpsDen: 1 } }),
+    );
+  });
+
+  /// Size and rate are independent: 4K at 25 fps is two clicks.
+  it("creates a resolution and rate picked separately", async () => {
+    const user = userEvent.setup();
+    await renderForm(user);
+
+    await pick(user, "4K (3840 × 2160)");
+    await pick(user, "25 fps (PAL)");
     await user.click(createButton());
 
     await waitFor(() => expect(ipc.projectNewWorkspace).toHaveBeenCalledTimes(1));
@@ -127,12 +132,27 @@ describe("NewProjectForm canvas", () => {
     });
   });
 
+  it("keeps the resolution step when the format changes", async () => {
+    const user = userEvent.setup();
+    await renderForm(user);
+
+    await pick(user, "4K (3840 × 2160)");
+    await pick(user, "9:16 Vertical");
+    await user.click(createButton());
+
+    await waitFor(() => expect(ipc.projectNewWorkspace).toHaveBeenCalledTimes(1));
+    expect(ipc.projectNewWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ canvas: { width: 2160, height: 3840, fpsNum: 60, fpsDen: 1 } }),
+    );
+  });
+
   it("sends the exact rational, not the rounded label", async () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Frame rate");
-    await pickOption(user, "29.97 fps (NTSC)");
+    expect(screen.queryByRole("radio", { name: "29.97 fps (NTSC)" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "More…" }));
+    await pick(user, "29.97 fps (NTSC)");
     await user.click(createButton());
 
     await waitFor(() => expect(ipc.projectNewWorkspace).toHaveBeenCalledTimes(1));
@@ -143,22 +163,19 @@ describe("NewProjectForm canvas", () => {
     );
   });
 
-  /// The ladder is 16:9 only, so a vertical project — the short-form case — is
-  /// exactly what "Custom" is for. It was unreachable at creation time before.
-  it("creates a vertical canvas through Custom", async () => {
+  it("creates a typed size through Custom", async () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
-    await typeSize(user, "Width", "1080");
-    await typeSize(user, "Height", "1920");
+    await pick(user, "Custom");
+    await typeSize(user, "Width", "1000");
+    await typeSize(user, "Height", "600");
     await user.click(createButton());
 
     await waitFor(() => expect(ipc.projectNewWorkspace).toHaveBeenCalledTimes(1));
     expect(ipc.projectNewWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
-        canvas: { width: 1080, height: 1920, fpsNum: 60, fpsDen: 1 },
+        canvas: { width: 1000, height: 600, fpsNum: 60, fpsDen: 1 },
       }),
     );
   });
@@ -168,23 +185,23 @@ describe("NewProjectForm canvas", () => {
     await renderForm(user);
     expect(screen.queryByLabelText("Width")).toBeNull();
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
+    await pick(user, "Custom");
     expect(screen.getByLabelText("Width")).toBeTruthy();
     expect(screen.getByLabelText("Height")).toBeTruthy();
+    // Custom starts from the size already shown, so the preview does not jump.
+    expect(screen.getByTestId("new-project-summary").textContent).toContain("1920 × 1080");
     expect(ipc.projectNewWorkspace).not.toHaveBeenCalled();
   });
 
-  it("picking a preset leaves custom mode", async () => {
+  it("picking a format leaves custom mode", async () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
-    await openSelect(user, "Resolution");
-    await pickOption(user, "1280 × 720");
+    await pick(user, "Custom");
+    await pick(user, "1:1 Square");
 
     expect(screen.queryByLabelText("Width")).toBeNull();
+    expect(screen.getByTestId("new-project-summary").textContent).toContain("1080 × 1080");
   });
 });
 
@@ -195,8 +212,7 @@ describe("NewProjectForm custom size validation", () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
+    await pick(user, "Custom");
     await typeSize(user, "Width", "1921");
 
     expect(screen.getByRole("alert").textContent).toContain("even numbers");
@@ -207,8 +223,7 @@ describe("NewProjectForm custom size validation", () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
+    await pick(user, "Custom");
     await typeSize(user, "Width", "9000");
 
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -219,27 +234,24 @@ describe("NewProjectForm custom size validation", () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
+    await pick(user, "Custom");
     await typeSize(user, "Height", "8");
 
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(createButton().hasAttribute("disabled")).toBe(true);
   });
 
-  /// Leaving Custom for a ladder entry has to clear the fault too — otherwise a
-  /// size the user has already abandoned would keep Create switched off.
-  it("clears the fault when a preset replaces the bad size", async () => {
+  /// Leaving Custom for a format has to clear the fault too — otherwise a size
+  /// the user has already abandoned would keep Create switched off.
+  it("clears the fault when a format replaces the bad size", async () => {
     const user = userEvent.setup();
     await renderForm(user);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "Custom");
+    await pick(user, "Custom");
     await typeSize(user, "Width", "1921");
     expect(createButton().hasAttribute("disabled")).toBe(true);
 
-    await openSelect(user, "Resolution");
-    await pickOption(user, "1920 × 1080");
+    await pick(user, "16:9 Landscape");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(createButton().hasAttribute("disabled")).toBe(false);
   });

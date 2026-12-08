@@ -82,3 +82,37 @@ describe("recents disclosure", () => {
     expect((await renderScreen()).getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+describe("recents search", () => {
+  it("narrows the list to matching projects, across collapsed ones too", async () => {
+    const user = userEvent.setup();
+    await renderScreen();
+    await user.type(screen.getByRole("searchbox", { name: "Search projects" }), "Project 5");
+    expect(shownProjects()).toEqual(["Project 5"]);
+
+    await user.clear(screen.getByRole("searchbox", { name: "Search projects" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search projects" }), "nothing like it");
+    expect(shownProjects()).toEqual([]);
+    expect(screen.getByText("No project matches that search.")).toBeTruthy();
+  });
+});
+
+describe("format row", () => {
+  it("opens New project with the picked format already chosen", async () => {
+    const user = userEvent.setup();
+    await renderScreen();
+    await user.click(screen.getByRole("button", { name: /Vertical/ }));
+    const vertical = await screen.findByRole("radio", { name: "9:16 Vertical" });
+    expect(vertical.getAttribute("aria-checked")).toBe("true");
+  });
+});
+
+describe("recent card labels", () => {
+  it("names a project by its initials and its folder by the last two segments", async () => {
+    const { monogram, parentLabel } = await import("./StartupScreen");
+    expect(monogram("Harbour cut")).toBe("HC");
+    expect(monogram("trailer")).toBe("TR");
+    expect(parentLabel("/home/u/Videos/clients/Reel")).toBe("…/Videos/clients");
+    expect(parentLabel("C:\\Users\\u\\Reel")).toBe("…\\Users\\u");
+  });
+});

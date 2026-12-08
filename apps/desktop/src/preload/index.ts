@@ -162,6 +162,10 @@ const api: LmcutApi = {
 
   media: {
     dropped: (paths: string[]): Promise<void> => ipcRenderer.invoke('media:dropped', paths) as Promise<void>,
+    onProjectFolderDropped: (cb: (path: string) => void): (() => void) => {
+      projectFolderDropListeners.add(cb)
+      return () => { projectFolderDropListeners.delete(cb) }
+    },
   },
 
   app: {
@@ -1026,23 +1030,37 @@ contextBridge.exposeInMainWorld('api', api)
 // disk-backing, so webUtils.getPathForFile() returns '' when called from the
 // renderer side (electron/electron#44600). The fix is to intercept drop events
 // here in the preload where the File objects are still native-backed.
+const projectFolderDropListeners = new Set<(path: string) => void>()
+
+function droppedPaths(files: FileList): string[] {
+  return Array.from(files).flatMap((f) => {
+    try {
+      const path = webUtils.getPathForFile(f)
+      return path.length > 0 ? [path] : []
+    } catch {
+      return []
+    }
+  })
+}
+
 function wireFileDrop(): void {
   window.addEventListener('dragover', (e) => {
     if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault()
   })
   window.addEventListener('drop', (e) => {
     if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return
-    if (!(e.target instanceof Element && e.target.closest('.media-pool'))) return
+    if (!(e.target instanceof Element)) return
+    if (e.target.closest('.startup-screen')) {
+      // The start screen opens a dropped folder as a project; main checks that
+      // it is one, exactly as for Open project….
+      e.preventDefault()
+      const first = droppedPaths(e.dataTransfer.files)[0]
+      if (first !== undefined) for (const cb of projectFolderDropListeners) cb(first)
+      return
+    }
+    if (!e.target.closest('.media-pool')) return
     e.preventDefault()
-    const paths = Array.from(e.dataTransfer.files)
-      .flatMap((f) => {
-        try {
-          const path = webUtils.getPathForFile(f)
-          return path.length > 0 ? [path] : []
-        } catch {
-          return []
-        }
-      })
+    const paths = droppedPaths(e.dataTransfer.files)
     if (paths.length > 0) void ipcRenderer.invoke('media:dropped', paths)
   })
 }

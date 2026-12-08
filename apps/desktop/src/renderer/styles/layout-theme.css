@@ -41,10 +41,13 @@
   --dialog-width-text: calc(640px * var(--layout-width-scale));
   --dialog-width-status: calc(680px * var(--layout-width-scale));
   --dialog-width-settings: calc(720px * var(--layout-width-scale));
+  --dialog-width-preferences: calc(820px * var(--layout-width-scale));
+  --dialog-width-create: calc(860px * var(--layout-width-scale));
   --dialog-width-picker: calc(1040px * var(--layout-width-scale));
   --dialog-height-settings: 80vh;
   --dialog-height-model: calc(780px * var(--layout-font-scale));
   --settings-nav-width: calc(152px * var(--layout-font-scale));
+  --settings-sidebar-width: calc(212px * var(--layout-font-scale));
   --picker-list-width: calc(280px * var(--layout-font-scale));
   --header-search-width: calc(160px * var(--layout-font-scale));
 }
