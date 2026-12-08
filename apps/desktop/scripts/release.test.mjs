@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { validateVersion, planRelease, setVersion, readVersion, validateAssets, releaseNotes, validateMacAssets, macReleaseNotes, MAC_RELEASE } from './release.mjs'
+import { validateVersion, planRelease, setVersion, readVersion, validateAssets, releaseNotes, validateMacAssets, macReleaseNotes, MAC_RELEASE, checkUpdateFeed } from './release.mjs'
 
 test('only increasing stable versions become releases; unpublished versions retry', () => {
   for (const bad of ['0.1.001', 'v0.1.1', '0.1.1-beta.1', '0.1.1+001', '1.2', null]) {
@@ -132,4 +132,13 @@ test('macOS release notes name the installer and say the app updates itself', ()
   assert.match(notes, /LMCut-mac-arm64\.dmg/)
   assert.match(notes, /notarized/)
   assert.match(notes, /Update and restart/)
+})
+
+test('a macOS release refuses an app that would check any feed but the published one', () => {
+  const publish = { provider: 'github', owner: 'example', repo: 'app' }
+  const built = { provider: 'github', owner: 'example', repo: 'app', updaterCacheDirName: 'app-updater' }
+  assert.doesNotThrow(() => checkUpdateFeed(built, publish))
+  assert.throws(() => checkUpdateFeed({ ...built, host: '127.0.0.1:8765', protocol: 'http' }, publish), /127\.0\.0\.1/)
+  assert.throws(() => checkUpdateFeed({ ...built, repo: 'old' }, publish), /example\/old/)
+  assert.throws(() => checkUpdateFeed(null, publish))
 })

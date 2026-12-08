@@ -3105,6 +3105,26 @@ app.on('before-quit', (event) => {
     void confirmQuit().then(confirmed => { if (confirmed) app.quit(); }).catch(console.error);
     return;
   }
+  releaseForQuit()
+  if (quitFlushed || !tsHost) return
+  event.preventDefault()
+  quitFlushed = true
+  // `shutdown`, not a plain save: it also shuts the MCP gate first, so an
+  // agent write racing the quit is refused rather than answered as success and
+  // then lost with the dropped autosave timer.
+  void tsHost
+    .shutdown()
+    .catch((e) => console.warn('[main] autosave quit-flush failed', e))
+    .finally(() => app.quit())
+})
+// Squirrel.Mac's relaunch (updates.ts restart on macOS) closes every window
+// before Electron emits before-quit, so the teardown that must precede the
+// window closes runs here as well.
+if (process.platform === 'darwin') nativeUpdater.on('before-quit-for-update', () => releaseForQuit())
+
+/** What every quit stops before Electron closes the windows. Idempotent: the
+ *  async quit raises before-quit twice. */
+function releaseForQuit() {
   motifWatcher?.close(); motifWatcher = null
   // Abort an in-flight content download so its file handle closes at a chunk
   // boundary. The partial and the persisted queue both stay: the next boot
@@ -3121,17 +3141,7 @@ app.on('before-quit', (event) => {
   // (covering macOS ⌘W, which never quits); this covers quitting via the app
   // menu / Cmd+Q, where before-quit precedes the window close.
   windowGeometryStore?.flush()
-  if (quitFlushed || !tsHost) return
-  event.preventDefault()
-  quitFlushed = true
-  // `shutdown`, not a plain save: it also shuts the MCP gate first, so an
-  // agent write racing the quit is refused rather than answered as success and
-  // then lost with the dropped autosave timer.
-  void tsHost
-    .shutdown()
-    .catch((e) => console.warn('[main] autosave quit-flush failed', e))
-    .finally(() => app.quit())
-})
+}
 
 /** Something quitting would end without asking: an export (running, or
  *  waiting to retry its save) or a transcription / description job. */
@@ -3139,11 +3149,18 @@ function quitNeedsConfirm(): boolean {
   return !!tsHost?.exportJobs?.isActive() || (computeJobs?.running() ?? 0) > 0
 }
 
-/** Reads the running bundle's signature; codesign prints it on stderr. */
+/** Reads the running bundle's signature (codesign prints it on stderr) and
+ *  whether Squirrel could replace it. */
 function macBundleCanSelfUpdate(): boolean {
   const bundle = path.resolve(app.getPath('exe'), '../../..')
+  let writable = true
+  try {
+    for (const dir of [bundle, path.dirname(bundle)]) fs.accessSync(dir, fs.constants.W_OK)
+  } catch {
+    writable = false
+  }
   const result = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8', timeout: 5_000 })
-  return canSelfUpdateMac(bundle, result.stderr ?? '')
+  return canSelfUpdateMac(result.stderr ?? '', writable)
 }
 
 /** The one question every way of quitting asks (window close, app quit, update

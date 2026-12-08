@@ -16,12 +16,13 @@ export const SELF_UPDATE_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(['dar
 /// Squirrel.Mac installs an update only if its signature satisfies the running
 /// app's designated requirement. An ad-hoc build's requirement is its own code
 /// hash, which no later build matches, so only a Developer ID build can update.
-/// A bundle run from a mounted image or a translocated copy is read-only, and
-/// Squirrel cannot replace it either. `signature` is `codesign -dv --verbose=2`
-/// output for the bundle.
-export function canSelfUpdateMac(bundlePath: string, signature: string): boolean {
-  if (bundlePath.startsWith('/Volumes/') || bundlePath.includes('/AppTranslocation/')) return false
-  return /^Authority=Developer ID Application: /m.test(signature) && !/^TeamIdentifier=not set$/m.test(signature)
+/// Squirrel also replaces the bundle in place, so a copy the user cannot write
+/// (the mounted DMG, a translocated copy, an admin-owned install) is left out
+/// rather than downloading an update it can never apply. `signature` is
+/// `codesign -dv --verbose=2` output for the bundle; `writable` says whether the
+/// bundle and the folder holding it can be written.
+export function canSelfUpdateMac(signature: string, writable: boolean): boolean {
+  return writable && /^Authority=Developer ID Application: /m.test(signature) && !/^TeamIdentifier=not set$/m.test(signature)
 }
 
 export function createUpdates(updater: Updater | null, lifecycle?: {
@@ -63,7 +64,10 @@ export function createUpdates(updater: Updater | null, lifecycle?: {
     const stageInstall = lifecycle?.stageInstall
     if (!stageInstall) return Promise.resolve(true)
     if (staged?.version === version) return staged.promise
-    const promise = stageInstall().then(() => true, (error: unknown) => {
+    const promise = stageInstall().then(() => {
+      if (status.phase === 'ready' && status.version === version) status = { ...status, staged: true }
+      return true
+    }, (error: unknown) => {
       console.warn('[updates] staging failed', error)
       if (staged?.promise === promise) staged = undefined
       return false

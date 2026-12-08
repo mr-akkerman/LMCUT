@@ -2,10 +2,13 @@ import fs from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import os from 'node:os'
 import { createHash } from 'node:crypto'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
+/// Whether CI's release job publishes an unreleased version (see `plan`).
+export const CI_PUBLISHES = false
 const STABLE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 export function validateVersion(version) {
   if (typeof version !== 'string' || !STABLE.test(version)) {
@@ -147,6 +150,45 @@ export async function validateMacAssets(directory, version) {
   return files
 }
 
+/// The feed an installed copy of this build will check. A build made for the
+/// local update test (docs/releases.md § Manual release check) points at
+/// another host, and every copy that installed it would never update again.
+export function checkUpdateFeed(config, publish) {
+  const expected = `github ${publish.owner}/${publish.repo} on github.com over https`
+  const actual = `${config?.provider} ${config?.owner}/${config?.repo} on ${config?.host ?? 'github.com'} over ${config?.protocol ?? 'https'}`
+  if (actual !== expected) throw new Error(`The update zip's app checks ${actual}, not ${expected}; rebuild it with package:mac:notarized`)
+}
+
+/// What the files' names and hashes cannot show: that the zip's app is this
+/// version, Developer ID signed (Squirrel.Mac refuses anything else on the
+/// installed copies), stapled, and checks the real feed; and that the DMG is
+/// stapled too.
+async function verifyMacBuild(directory, version, publish) {
+  const run = (command, args) => {
+    const result = spawnSync(command, args, { encoding: 'utf8' })
+    if (result.status !== 0) throw new Error(`${command} ${args[0]} failed:\n${result.stderr || result.stdout}`)
+    return result
+  }
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'lmcut-publish-mac-'))
+  try {
+    run('ditto', ['-x', '-k', path.join(directory, MAC_RELEASE.update), work])
+    const app = path.join(work, 'LMCut.app')
+    const built = run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', path.join(app, 'Contents/Info.plist')]).stdout.trim()
+    if (built !== version) throw new Error(`The update zip holds LMCut ${built}, not ${version}`)
+    // codesign prints the signature details on stderr.
+    if (!/^Authority=Developer ID Application: /m.test(run('codesign', ['-dv', '--verbose=2', app]).stderr)) {
+      throw new Error('The update zip holds an app without a Developer ID signature')
+    }
+    run('codesign', ['--verify', '--deep', '--strict', app])
+    run('xcrun', ['stapler', 'validate', app])
+    run('xcrun', ['stapler', 'validate', path.join(directory, MAC_RELEASE.installer)])
+    const { parse } = await import('yaml')
+    checkUpdateFeed(parse(await fs.readFile(path.join(app, 'Contents/Resources/app-update.yml'), 'utf8')), publish)
+  } finally {
+    await fs.rm(work, { recursive: true, force: true })
+  }
+}
+
 export function macReleaseNotes() {
   return [
     '## Install',
@@ -204,8 +246,13 @@ async function publishMac(directory, version) {
   const files = await validateMacAssets(directory, version)
   const { parse } = await import('yaml')
   const { publish } = parse(await fs.readFile(path.join(ROOT, 'apps/desktop/electron-builder.yml'), 'utf8'))
+  await verifyMacBuild(directory, version, publish)
   const repo = `${publish.owner}/${publish.repo}`
-  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim()
+  const git = args => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
+  // The tag names the commit the build came from, so the build must not hold
+  // uncommitted changes, and GitHub must already have the commit.
+  if (git(['status', '--porcelain'])) throw new Error('The working tree has uncommitted changes; commit them and rebuild')
+  const sha = git(['rev-parse', 'HEAD'])
   try {
     execFileSync('gh', ['api', `repos/${repo}/commits/${sha}`, '--silent'], { stdio: 'ignore' })
   } catch {
@@ -218,6 +265,9 @@ async function publishMac(directory, version) {
     const draft = JSON.parse(gh(['release', 'view', tag, '--json', 'targetCommitish'], repo))
     if (draft.targetCommitish !== sha) throw new Error('Existing draft belongs to another commit; remove the draft before retrying')
   } else {
+    // gh would reuse a leftover tag wherever it points, ignoring --target.
+    const remote = execFileSync('git', ['ls-remote', '--tags', `https://github.com/${repo}.git`, `refs/tags/${tag}`], { encoding: 'utf8' }).trim()
+    if (remote) throw new Error(`Tag ${tag} already exists without a matching draft`)
     gh(['release', 'create', tag, '--target', sha, '--draft', '--title', `LMCut ${version}`,
       '--generate-notes', '--notes', macReleaseNotes()], repo)
   }
@@ -234,9 +284,18 @@ async function main() {
   if (command === 'publish-mac') return publishMac(path.resolve(arg), version)
   if (!process.env.GITHUB_REPOSITORY) throw new Error('GITHUB_REPOSITORY is required')
   if (command === 'plan') {
-    const publish = planRelease(version, listReleases())
+    const unreleased = planRelease(version, listReleases())
+    // Releases carry the notarized macOS build, which publish-mac uploads before
+    // the version reaches main. CI's macOS build is ad-hoc signed and has no
+    // update zip: a release CI made would be Latest yet offer installed Macs an
+    // update they can never apply. So CI publishes nothing until releases carry
+    // the Windows and Linux installers as well; the publish path below is kept
+    // for them.
+    const publish = unreleased && CI_PUBLISHES
     await fs.appendFile(process.env.GITHUB_OUTPUT, `version=${version}\npublish=${publish}\n`)
-    console.log(`${version}: ${publish ? 'publish after all CI gates pass' : 'already released'}`)
+    if (unreleased && !publish) {
+      console.log(`::warning::${version} is not released. Publish the notarized macOS release with npm run release:mac (docs/releases.md § Publishing a macOS release).`)
+    } else console.log(`${version}: ${publish ? 'publish after all CI gates pass' : 'already released'}`)
     return
   }
   if (command !== 'publish') throw new Error(`Unknown release command: ${command}`)

@@ -30,7 +30,8 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
     </Button>
   )
   // Skipping silences the passive entries and main's unattended download for
-  // this version only. An error keeps the releases link its copy points to.
+  // this version only. An error keeps the releases link its copy points to. A
+  // staged macOS update installs at exit regardless, so it offers no skip.
   const skip = (
     <Button variant="ghost" size="lg" className="mr-auto" disabled={status.phase === 'restarting'}
       onClick={() => {
@@ -49,7 +50,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
               "read this before you continue"; every other phase is plain blurb. */}
           <p id={statusId} role="status" className={status.phase === 'error' ? 'settings-warn' : 'settings-blurb'}>
             {status.phase === 'ready'
-              ? <>{t('updates.version', { version: status.version })} {t(autoInstall ? 'updates.ready_auto' : 'updates.ready_manual')}</>
+              ? <>{t('updates.version', { version: status.version })} {t(autoInstall || status.staged ? 'updates.ready_auto' : 'updates.ready_manual')}</>
               : t(status.phase === 'available' ? 'updates.available_manual' : `updates.${status.phase}`, { version: status.version, percent })}
           </p>
           {status.phase === 'downloading' && (
@@ -68,7 +69,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
               pinned left; the update itself (or a retry check) owns the right.
               A known version's error retries through the download button. */}
           {available
-            ? <UpdateActions status={status} onLater={onClose} leading={status.phase === 'error' ? releases : skip} />
+            ? <UpdateActions status={status} onLater={onClose} leading={status.phase === 'error' ? releases : status.staged ? undefined : skip} />
             : <div className="export-actions">
               {releases}
               {status.phase === 'error' && (

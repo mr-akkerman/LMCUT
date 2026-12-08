@@ -7,9 +7,17 @@ The desktop version is plain SemVer. Bump it with
 package-lock.json together; a version edit in one package fails
 `release.mjs validate`. Native crate versions are independent.
 
-On a push to `main` in `mr-akkerman/lmcut`, electron-ci's `release-plan` job
-compares the version with published GitHub Releases; an unpublished, higher
-version is a release candidate. PRs, scheduled and manual runs never publish.
+Releases are published from the maintainer's machine (§ Publishing a macOS
+release). CI publishes nothing while `CI_PUBLISHES` in `release.mjs` is
+`false`: its macOS build is ad-hoc signed and has no update zip, so a release
+CI made would offer installed Macs an update they can never apply. On a push
+to `main` in `mr-akkerman/lmcut`, electron-ci's `release-plan` job then only
+warns when the version is not released yet. The rest of this section is the
+CI path that returns once releases carry the Windows and Linux installers.
+
+With `CI_PUBLISHES` on, `release-plan` compares the version with published
+GitHub Releases; an unpublished, higher version is a release candidate. PRs,
+scheduled and manual runs never publish.
 A later main push retries an unpublished version whose build failed; a
 published version is never overwritten.
 
@@ -72,16 +80,14 @@ maintainer's machine before the version reaches `main`:
 2. `npm run package:mac:notarized --workspace apps/desktop` (above).
 3. `npm run release:mac --workspace apps/desktop`. `release.mjs publish-mac`
    checks that `release/` holds the DMG, the zip, its blockmap and a
-   `latest-mac.yml` naming this version and the zip's size and SHA-512, and
-   that the checked-out commit is on GitHub. It creates a draft `v<version>` at
+   `latest-mac.yml` naming this version and the zip's size and SHA-512. It
+   unpacks the zip and checks that its app is this version, Developer ID
+   signed, stapled and pointed at this repository's feed (a build made for the
+   manual update check is not), and that the DMG is stapled. The working tree
+   must be clean and the checked-out commit on GitHub. It creates a draft `v<version>` at
    that commit, uploads the four files, then publishes it as Latest. Installed
    copies see it only then.
-4. Merge to `main`. CI's `release-plan` finds the version released and leaves
-   it alone.
-
-Pushing a new version to `main` first lets CI publish its own ad-hoc build,
-which installed copies cannot update to (below): it has no update zip, and its
-signature does not match theirs.
+4. Merge to `main`. CI's `release-plan` finds the version released.
 
 ## Auto-update
 
@@ -96,11 +102,14 @@ On macOS only a Developer ID build updates (`canSelfUpdateMac`): Squirrel.Mac
 installs only an update whose signature satisfies the running app's designated
 requirement, and an ad-hoc requirement is that build's own code hash, which no
 later build matches. A copy run from the mounted DMG or a translocated path is
-read-only and is left out too. The rest of these builds show "Automatic updates
+read-only, and an install the user cannot write (owned by an administrator)
+cannot be replaced either; both are left out rather than downloading an update
+they could never apply. The rest of these builds show "Automatic updates
 are unavailable" and link the releases page.
 
-Prereleases and downgrades are off, so the `content-*` prereleases that carry
-downloadable tools are never offered as app updates. Checks run 5 s after
+Prereleases and downgrades are off. The `content-*` releases that carry
+downloadable tools are never marked Latest, and the updater reads the version
+from GitHub's latest release, so they are never offered as app updates. Checks run 5 s after
 startup and every six hours. An available update shows as a start-screen
 button and an "Update available" status-bar pill; neither interrupts work, and
 showing them only reads status. Clicking either opens the same dialog as Help
@@ -127,9 +136,9 @@ the bundle once the app exits. It cannot do that within the exit itself, so the
 update is staged ahead: right after the download when it is to install
 unattended, or before saving when the user chooses "Update and restart". If
 Squirrel refuses the update, the restart stops before anything is saved and
-the dialog says so. A staged update cannot be withdrawn, so turning the
-preference off or skipping the version after it was staged still installs it
-at the next exit. After the first update the downloaded zip is kept, and later
+the dialog says so. A staged update cannot be withdrawn: it installs at
+the next exit even if the preference is turned off afterwards, so the dialog
+then says it will install on quit and no longer offers to skip it. After the first update the downloaded zip is kept, and later
 updates download only the blocks that changed.
 
 Windows updates show the NSIS progress page without location or mode choices

@@ -398,15 +398,27 @@ describe('which macOS builds can update themselves', () => {
   ].join('\n')
   const adHoc = ['Executable=/Applications/LMCut.app/Contents/MacOS/LMCut', 'Signature=adhoc', 'TeamIdentifier=not set'].join('\n')
 
-  it('updates a Developer ID build installed where Squirrel can replace it', () => {
-    expect(canSelfUpdateMac('/Applications/LMCut.app', developerId)).toBe(true)
-    expect(canSelfUpdateMac('/Users/u/Applications/LMCut.app', developerId)).toBe(true)
+  it('updates a Developer ID build Squirrel can replace', () => {
+    expect(canSelfUpdateMac(developerId, true)).toBe(true)
   })
 
-  it('leaves out ad-hoc builds, unsigned output and read-only copies', () => {
-    expect(canSelfUpdateMac('/Applications/LMCut.app', adHoc)).toBe(false)
-    expect(canSelfUpdateMac('/Applications/LMCut.app', '')).toBe(false)
-    expect(canSelfUpdateMac('/Volumes/LMCut/LMCut.app', developerId)).toBe(false)
-    expect(canSelfUpdateMac('/private/var/folders/x/AppTranslocation/ABC/d/LMCut.app', developerId)).toBe(false)
+  it('leaves out ad-hoc builds, unsigned output and copies the user cannot write', () => {
+    expect(canSelfUpdateMac(adHoc, true)).toBe(false)
+    expect(canSelfUpdateMac('', true)).toBe(false)
+    expect(canSelfUpdateMac(developerId, false)).toBe(false)
+  })
+})
+
+describe('a staged macOS update', () => {
+  it('reports itself staged so the dialog stops offering to skip it', async () => {
+    const lifecycle = { installOnQuit: () => true, prepareRestart: vi.fn(), quit: vi.fn(), stageInstall: vi.fn(async () => {}) }
+    const { engine, updates } = setup(lifecycle)
+    engine.emit('update-available', { version: '0.2.0' })
+    engine.downloadUpdate.mockImplementation(async () => {
+      engine.emit('update-downloaded', { version: '0.2.0' })
+      return ['update.zip']
+    })
+    expect(await updates.download()).toBe('ready')
+    await vi.waitFor(() => expect(updates.status()).toEqual({ phase: 'ready', version: '0.2.0', staged: true }))
   })
 })
