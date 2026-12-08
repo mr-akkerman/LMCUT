@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import type { DiagnosticSummary } from '../../shared/diagnostics'
 import { AppDialog } from '../components/AppDialog'
 import { Button } from '@/components/ui/button'
+import { AppIcon } from '@/components/AppIcon'
+import { CheckIcon, ShieldCheckIcon } from 'lucide-react'
 import { ISSUES_URL } from './links'
 
 export function diagnosticIssueUrl(summary: DiagnosticSummary): string {
@@ -48,26 +50,51 @@ export function DiagnosticReport({ onClose, initialSummary }: {
   }
   return (
     <AppDialog title={t(summary?.previousSession ? 'diagnostics.previous_title' : 'diagnostics.title')}
-      onClose={busy ? undefined : close} panelClassName="settings-panel">
+      onClose={busy ? undefined : close} panelClassName="settings-panel diagnostic-report-panel">
       <div className="settings-body">
-        <div className="settings-card">
+        <div className="settings-card diagnostic-report">
           {summary?.previousSession && <p className="settings-warn">{t('diagnostics.previous_description')}</p>}
           <p className="settings-blurb">{t('diagnostics.description')}</p>
-          <p className="settings-blurb">{t('diagnostics.privacy')}</p>
-          {summary && <p className="settings-blurb" style={{ overflowWrap: 'anywhere' }}>{summary.environment}</p>}
-          {summary && !summary.available && <p role="status" className="settings-warn">{t('diagnostics.unavailable')}</p>}
-          {saved && <p role="status" className="settings-blurb" style={{ overflowWrap: 'anywhere' }}>{t('diagnostics.saved', { path: saved })}</p>}
+          <ol className="diagnostic-steps">
+            <li className="diagnostic-step" data-done={saved ? '' : undefined}>
+              <span className="diagnostic-step-mark" aria-hidden="true">
+                {saved ? <AppIcon icon={CheckIcon} size="body" /> : '1'}
+              </span>
+              <div className="diagnostic-step-body">
+                <strong>{t('diagnostics.step_export_title')}</strong>
+                <p className="settings-toggle-hint">{t('diagnostics.step_export_hint')}</p>
+                {summary && !summary.available && <p role="status" className="settings-warn">{t('diagnostics.unavailable')}</p>}
+                {saved && <p role="status" className="diagnostic-saved">{t('diagnostics.saved', { path: saved })}</p>}
+                <div className="diagnostic-step-actions">
+                  <Button variant="secondary" disabled={busy || !summary?.available} onClick={() => void run(async () => {
+                    const file = await window.api.diagnostics.exportBundle()
+                    if (file) setSaved(file)
+                  })}>{t('diagnostics.export')}</Button>
+                  {saved && <Button variant="ghost" disabled={busy} onClick={() => void run(() => window.api.shell.reveal(saved))}>{t('diagnostics.reveal')}</Button>}
+                </div>
+              </div>
+            </li>
+            <li className="diagnostic-step">
+              <span className="diagnostic-step-mark" aria-hidden="true">2</span>
+              <div className="diagnostic-step-body">
+                <strong>{t('diagnostics.step_issue_title')}</strong>
+                <p className="settings-toggle-hint">{t('diagnostics.step_issue_hint')}</p>
+                <div className="diagnostic-step-actions">
+                  <Button disabled={busy || !summary} onClick={() => void run(async () => {
+                    await window.api.shell.open(diagnosticIssueUrl(summary!))
+                    if (summary?.previousSession) await window.api.diagnostics.dismissPrevious()
+                  })}>{t('diagnostics.github')}</Button>
+                </div>
+              </div>
+            </li>
+          </ol>
+          <aside className="diagnostic-privacy">
+            <AppIcon icon={ShieldCheckIcon} size="title" strokeWidth={1.5} aria-hidden />
+            <p>{t('diagnostics.privacy')}</p>
+          </aside>
+          {summary && <p className="diagnostic-env">{summary.environment}</p>}
           {error && <p role="alert" className="settings-warn">{t('diagnostics.error')}</p>}
-          <div className="export-actions" style={{ flexWrap: 'wrap' }}>
-            <Button variant="secondary" disabled={busy || !summary?.available} onClick={() => void run(async () => {
-              const file = await window.api.diagnostics.exportBundle()
-              if (file) setSaved(file)
-            })}>{t('diagnostics.export')}</Button>
-            {saved && <Button variant="secondary" disabled={busy} onClick={() => void run(() => window.api.shell.reveal(saved))}>{t('diagnostics.reveal')}</Button>}
-            <Button disabled={busy || !summary} onClick={() => void run(async () => {
-              await window.api.shell.open(diagnosticIssueUrl(summary!))
-              if (summary?.previousSession) await window.api.diagnostics.dismissPrevious()
-            })}>{t('diagnostics.github')}</Button>
+          <div className="diagnostic-footer">
             <Button variant="ghost" disabled={busy} onClick={close}>{t('diagnostics.later')}</Button>
           </div>
         </div>
