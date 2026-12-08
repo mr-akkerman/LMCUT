@@ -26,7 +26,7 @@ test('Linux hardware inventory and explicit probes remain separate from preferen
     await expect(pane.getByText('WebGPU', { exact: true })).toHaveCount(0);
     await expect(pane.getByText('Driver', { exact: true })).toHaveCount(0);
     const reserved = (await page.evaluate(() => window.api.resources.status())).reserved_mib;
-    await expect(pane.getByRole('heading').first()).toHaveText('This computer');
+    await expect(pane.locator('.settings-section').getByRole('heading').first()).toHaveText('This computer');
     await expect(pane.getByTestId('current-decode-devices')).toHaveText('No decoding sessions');
     await expect(pane.getByRole('button', { name: 'Test acceleration', exact: true })).toHaveCount(0);
     const diagnosticsButton = pane.getByRole('button', { name: 'Hardware diagnostics', exact: true });
@@ -89,7 +89,7 @@ test('performance device display follows the actual preview decoder and clears w
     await page.getByRole('tab', { name: 'Performance', exact: true }).click();
     const pane = page.locator('#settings-panel-performance');
     const device = pane.getByTestId('current-decode-devices');
-    await expect(pane.getByRole('heading').first()).toHaveText('This computer');
+    await expect(pane.locator('.settings-section').getByRole('heading').first()).toHaveText('This computer');
     if (clip.sourceKind === 'sw') await expect(device).toHaveText('CPU (software decoding)');
     else {
       expect(clip.sourceKind).toBe('native-gpu');

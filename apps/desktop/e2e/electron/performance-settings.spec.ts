@@ -20,7 +20,7 @@ async function openPerformance(page: Page) {
     await expect(pane.getByRole('heading', { name: 'Test this computer (experimental)', exact: true })).toBeVisible();
     await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toBeVisible();
   }
-  await expect(pane.getByRole('heading').first()).toHaveText('This computer');
+  await expect(pane.locator('.settings-section').getByRole('heading').first()).toHaveText('This computer');
   return pane;
 }
 

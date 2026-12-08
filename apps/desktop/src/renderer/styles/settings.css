@@ -1063,3 +1063,320 @@
 .settings-model-inline-editor { border-top: 1px solid var(--border); padding-top: calc(16 * var(--ui-px)); }
 .settings-model-candidate > strong { font-size: var(--font-size-label); }
 .settings-model-swap { display: flex; justify-content: center; color: var(--muted-foreground); }
+
+/* --- Preferences (SettingsPanel): searchable sidebar, page headers, rows --- */
+/*
+ * Only SettingsPanel opts in, via `.settings-panel--prefs`. Export reuses the
+ * nav dialog chrome above and keeps it.
+ */
+.settings-panel--prefs {
+  width: min(var(--dialog-width-preferences), calc(100vw - calc(32 * var(--ui-px))));
+  background: var(--popover);
+}
+
+.settings-panel--prefs > header {
+  padding: calc(14 * var(--ui-px)) calc(18 * var(--ui-px));
+}
+
+.settings-sidebar {
+  flex: 0 0 var(--settings-sidebar-width);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(10 * var(--ui-px));
+  background: var(--card);
+  border-right: 1px solid var(--border-soft);
+}
+
+.settings-sidebar .settings-nav {
+  flex: 1 1 auto;
+  padding: 0;
+  border-right: none;
+}
+
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--ui-px));
+  height: calc(30 * var(--ui-px));
+  padding: 0 calc(10 * var(--ui-px));
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-card);
+  color: var(--muted-foreground);
+}
+
+.settings-search:focus-within {
+  border-color: var(--selection);
+}
+
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--font-size-body);
+}
+
+.settings-panel--prefs .settings-nav-item {
+  gap: calc(10 * var(--ui-px));
+  padding: calc(7 * var(--ui-px)) calc(10 * var(--ui-px));
+  font-family: var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: var(--font-size-label);
+  font-weight: 500;
+  color: var(--color-gray-300);
+  transition: background var(--transition-fast), color var(--transition-fast), opacity var(--transition-fast);
+}
+
+.settings-panel--prefs .settings-nav-item:hover {
+  background: var(--hover-neutral);
+  color: var(--foreground);
+}
+
+.settings-panel--prefs .settings-nav-item.is-active {
+  background: var(--selection-bg);
+  box-shadow: none;
+  color: var(--foreground);
+}
+
+.settings-nav-icon {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+
+.settings-nav-item.is-active .settings-nav-icon {
+  color: var(--ring);
+}
+
+.settings-nav-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-nav-count {
+  min-width: calc(18 * var(--ui-px));
+  padding: 0 calc(5 * var(--ui-px));
+  border-radius: 999px;
+  background: var(--hover-neutral-strong);
+  color: var(--foreground);
+  font-size: var(--font-size-micro);
+  line-height: calc(16 * var(--ui-px));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-panel--prefs .settings-content {
+  padding: calc(24 * var(--ui-px)) calc(28 * var(--ui-px)) calc(28 * var(--ui-px));
+  background: var(--popover);
+}
+
+/* A search miss (settingsSearch.ts). One page still shows at a time; the
+ * sidebar's counts say which other pages hold matches. */
+[data-search-miss] {
+  display: none !important;
+}
+
+.settings-search-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(48 * var(--ui-px)) calc(16 * var(--ui-px));
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body);
+  text-align: center;
+}
+
+.settings-search-empty p {
+  margin: 0;
+}
+
+.settings-search-empty ~ .settings-pane {
+  display: none;
+}
+
+/* Not the dialog's header band: `.settings-panel header` styles that one. */
+.settings-panel .settings-page-header {
+  display: block;
+  padding: 0;
+  border-bottom: none;
+  margin-bottom: calc(18 * var(--ui-px));
+}
+
+.settings-panel .settings-page-title {
+  margin: 0;
+  font-family: var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: var(--display-tracking);
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--foreground);
+}
+
+.settings-page-desc {
+  margin: calc(4 * var(--ui-px)) 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body);
+  max-width: calc(520 * var(--ui-px));
+}
+
+/* Cards: the section is a grouped list. Its heading reads as the group's
+ * label; rows inside are split by hairlines. */
+.settings-panel--prefs .settings-section {
+  background: var(--card);
+  border-color: var(--border-soft);
+  border-radius: var(--radius-panel);
+  gap: calc(12 * var(--ui-px));
+  padding: calc(14 * var(--ui-px)) calc(16 * var(--ui-px));
+}
+
+.settings-panel--prefs .settings-section > h3 {
+  font-size: var(--font-size-label);
+  color: var(--muted-foreground);
+}
+
+/* One row grammar: name and hint on the left, the control on the right. */
+.settings-panel--prefs .settings-toggle-row {
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: calc(24 * var(--ui-px));
+}
+
+.settings-panel--prefs .settings-toggle-row > :not(.app-switch):not(input) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-panel--prefs .settings-toggle-row > :is(.app-switch, input) {
+  flex: none;
+}
+
+.settings-panel--prefs .settings-control-row {
+  gap: calc(24 * var(--ui-px));
+}
+
+.settings-panel--prefs .settings-section > :is(.settings-toggle-row, .settings-control-row, .settings-slider-row, .settings-pin-row)
+  + :is(.settings-toggle-row, .settings-control-row, .settings-slider-row, .settings-pin-row) {
+  padding-top: calc(12 * var(--ui-px));
+  border-top: 1px solid var(--border-soft);
+}
+
+/* --- Report an Issue: two numbered steps, then the privacy note --- */
+.diagnostic-report-panel {
+  width: min(var(--dialog-width-status), calc(100vw - calc(32 * var(--ui-px))));
+}
+
+.diagnostic-report {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14 * var(--ui-px));
+}
+
+.diagnostic-report > p {
+  margin: 0;
+}
+
+.diagnostic-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(10 * var(--ui-px));
+}
+
+.diagnostic-step {
+  display: flex;
+  gap: calc(12 * var(--ui-px));
+  padding: calc(12 * var(--ui-px)) calc(14 * var(--ui-px));
+  background: var(--surface-raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-panel);
+}
+
+.diagnostic-step-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(24 * var(--ui-px));
+  height: calc(24 * var(--ui-px));
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-family: var(--font-display);
+  font-size: var(--font-size-label);
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.diagnostic-step[data-done] .diagnostic-step-mark {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.diagnostic-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4 * var(--ui-px));
+  min-width: 0;
+}
+
+.diagnostic-step-body strong {
+  font-size: var(--font-size-label);
+  font-weight: 600;
+}
+
+.diagnostic-step-body .settings-toggle-hint {
+  margin: 0;
+}
+
+.diagnostic-step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8 * var(--ui-px));
+  margin-top: calc(6 * var(--ui-px));
+}
+
+.diagnostic-saved {
+  margin: 0;
+  font-size: var(--font-size-caption);
+  color: var(--success);
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-privacy {
+  display: flex;
+  gap: calc(10 * var(--ui-px));
+  padding: calc(10 * var(--ui-px)) calc(12 * var(--ui-px));
+  border-radius: var(--radius-card);
+  background: var(--surface-tint);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-body);
+}
+
+.diagnostic-privacy p {
+  margin: 0;
+}
+
+.diagnostic-privacy > svg {
+  flex: none;
+}
+
+.diagnostic-env {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--font-size-micro);
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-footer {
+  display: flex;
+  justify-content: flex-end;
+}

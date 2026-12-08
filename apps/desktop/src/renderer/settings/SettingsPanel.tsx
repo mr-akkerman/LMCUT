@@ -1,4 +1,18 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  BotIcon,
+  CaptionsIcon,
+  ClapperboardIcon,
+  GaugeIcon,
+  KeyboardIcon,
+  ScanEyeIcon,
+  SearchIcon,
+  SearchXIcon,
+  SlidersHorizontalIcon,
+  type LucideIcon,
+} from "lucide-react";
+import { AppIcon } from "@/components/AppIcon";
+import { applySettingsSearch, normalizeQuery } from "./settingsSearch";
 import { useTranslation } from "react-i18next";
 import {
   type DataRootCurrent,
@@ -92,18 +106,22 @@ export type SettingsCategory =
 
 /// Sidebar order. Every pane stays mounted (toggled via `hidden`) so
 /// in-progress input and per-section fetches survive a tab switch.
-const CATEGORIES: ReadonlyArray<{ id: SettingsCategory; labelKey: string }> = [
-  { id: "general", labelKey: "settings.cat_general" },
+const CATEGORIES: ReadonlyArray<{
+  id: SettingsCategory;
+  labelKey: string;
+  icon: LucideIcon;
+}> = [
+  { id: "general", labelKey: "settings.cat_general", icon: SlidersHorizontalIcon },
   // Second: connecting an agent is how the app is meant to be used (Screening
   // waits on one), so its setup sits where a new user looks first.
-  { id: "agent", labelKey: "settings.cat_agent" },
-  { id: "performance", labelKey: "performance.heading" },
-  { id: "project", labelKey: "settings.cat_project" },
-  { id: "keyboard", labelKey: "settings.cat_keyboard" },
-  { id: "speech", labelKey: "settings.cat_speech" },
+  { id: "agent", labelKey: "settings.cat_agent", icon: BotIcon },
+  { id: "performance", labelKey: "performance.heading", icon: GaugeIcon },
+  { id: "project", labelKey: "settings.cat_project", icon: ClapperboardIcon },
+  { id: "keyboard", labelKey: "settings.cat_keyboard", icon: KeyboardIcon },
+  { id: "speech", labelKey: "settings.cat_speech", icon: CaptionsIcon },
   // Next to Transcription, not folded into it: both configure a model that
   // reads the footage, and a user looking for one will look beside the other.
-  { id: "vlm", labelKey: "settings.cat_vlm" },
+  { id: "vlm", labelKey: "settings.cat_vlm", icon: ScanEyeIcon },
 ];
 
 export interface CompositionState {
@@ -153,6 +171,15 @@ interface Props {
   onCompositionChanged?: () => Promise<void> | void;
 }
 
+function sameHits(
+  a: Partial<Record<SettingsCategory, number>>,
+  b: Partial<Record<SettingsCategory, number>>,
+): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<SettingsCategory>;
+  for (const k of keys) if (a[k] !== b[k]) return false;
+  return true;
+}
+
 export function SettingsPanel({
   readDecodeDevices,
   onClose,
@@ -186,6 +213,55 @@ export function SettingsPanel({
   const tabRefs = useRef<
     Partial<Record<SettingsCategory, HTMLButtonElement | null>>
   >({});
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const [query, setQuery] = useState("");
+  const searching = normalizeQuery(query) !== "";
+  /// Matches per page while a search runs; empty when it does not.
+  const [hits, setHits] = useState<Partial<Record<SettingsCategory, number>>>({});
+
+  // Filter every mounted page on each keystroke. Layout effect: the marks land
+  // before paint, so a page never flashes unfiltered. When the open page has no
+  // match, move to the first page that has one.
+  const runSearch = useCallback((): Partial<Record<SettingsCategory, number>> | null => {
+    const root = contentRef.current;
+    if (!root) return null;
+    const next: Partial<Record<SettingsCategory, number>> = {};
+    for (const c of visibleCategories) {
+      const pane = root.querySelector<HTMLElement>(`#settings-panel-${c.id}`);
+      if (pane) next[c.id] = applySettingsSearch(pane, query, t(c.labelKey));
+    }
+    setHits((prev) => (sameHits(prev, next) ? prev : next));
+    return next;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, showProjectCategory, t]);
+  useLayoutEffect(() => {
+    const next = runSearch();
+    if (next === null) return;
+    if (normalizeQuery(query) !== "" && !next[category]) {
+      const first = visibleCategories.find((c) => (next[c.id] ?? 0) > 0);
+      if (first) setCategory(first.id);
+    }
+    // `category` is read, not watched: a tab the user picks mid-search stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runSearch]);
+  // Sections that mount after their data arrives, and rows whose text changes,
+  // join a running search. Attributes are not watched: the search's own marks
+  // are attributes.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || !searching) return;
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => void runSearch());
+    });
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [searching, runSearch]);
+  const noHits = searching && visibleCategories.every((c) => !hits[c.id]);
 
   /// Roving-tabindex keyboard nav for the vertical tablist (WAI-ARIA
   /// tabs pattern): arrows move + activate, Home/End jump to the ends.
@@ -215,46 +291,79 @@ export function SettingsPanel({
     <AppDialog
       title={t("settings.heading")}
       onClose={onClose}
-      panelClassName="settings-panel settings-panel--nav"
+      panelClassName="settings-panel settings-panel--nav settings-panel--prefs"
     >
       <div className="settings-layout">
-        <div
-          className="settings-nav"
-          role="tablist"
-          aria-orientation="vertical"
-          aria-label={t("settings.heading")}
-          onKeyDown={onNavKeyDown}
-        >
-          {visibleCategories.map((c) => (
-            <button
-              key={c.id}
-              ref={(el) => {
-                tabRefs.current[c.id] = el;
+        <div className="settings-sidebar">
+          <label className="settings-search">
+            <AppIcon icon={SearchIcon} size="body" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Escape clears a search before it closes the dialog.
+                if (e.key === "Escape" && query !== "") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                }
               }}
-              type="button"
-              role="tab"
-              id={`settings-tab-${c.id}`}
-              aria-label={t(c.labelKey)}
-              aria-describedby={c.id === "performance" ? "settings-performance-beta" : undefined}
-              aria-selected={category === c.id}
-              aria-controls={`settings-panel-${c.id}`}
-              tabIndex={category === c.id ? 0 : -1}
-              className={
-                category === c.id
-                  ? "settings-nav-item is-active"
-                  : "settings-nav-item"
-              }
-              onClick={() => setCategory(c.id)}
-            >
-              {t(c.labelKey)}
-              {c.id === "performance" && (
-                <span id="settings-performance-beta" className="settings-badge settings-badge-beta">beta</span>
-              )}
-            </button>
-          ))}
+              placeholder={t("settings.search_placeholder")}
+              aria-label={t("settings.search_placeholder")}
+              spellCheck={false}
+            />
+          </label>
+          <div
+            className="settings-nav"
+            role="tablist"
+            aria-orientation="vertical"
+            aria-label={t("settings.heading")}
+            onKeyDown={onNavKeyDown}
+          >
+            {visibleCategories.map((c) => {
+              const count = hits[c.id] ?? 0;
+              const classes = ["settings-nav-item"];
+              if (category === c.id) classes.push("is-active");
+              if (searching && count === 0) classes.push("is-dim");
+              return (
+                <button
+                  key={c.id}
+                  ref={(el) => {
+                    tabRefs.current[c.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`settings-tab-${c.id}`}
+                  aria-label={t(c.labelKey)}
+                  aria-describedby={c.id === "performance" ? "settings-performance-beta" : undefined}
+                  aria-selected={category === c.id}
+                  aria-controls={`settings-panel-${c.id}`}
+                  tabIndex={category === c.id ? 0 : -1}
+                  className={classes.join(" ")}
+                  onClick={() => setCategory(c.id)}
+                >
+                  <AppIcon icon={c.icon} size="title" strokeWidth={1.75} className="settings-nav-icon" aria-hidden />
+                  <span className="settings-nav-label">{t(c.labelKey)}</span>
+                  {c.id === "performance" && !searching && (
+                    <span id="settings-performance-beta" className="settings-badge settings-badge-beta">beta</span>
+                  )}
+                  {searching && count > 0 && (
+                    <span className="settings-nav-count" aria-hidden="true">{count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="settings-content">
+        <div className="settings-content" ref={contentRef} data-searching={searching || undefined}>
+          {noHits && (
+            <div className="settings-search-empty" role="status">
+              <AppIcon icon={SearchXIcon} size="display" strokeWidth={1.25} aria-hidden />
+              <p>{t("settings.search_empty", { query: query.trim() })}</p>
+            </div>
+          )}
           {error && (
             <p className="settings-error" role="alert">
               {error}
@@ -268,6 +377,7 @@ export function SettingsPanel({
             hidden={category !== "general"}
             className="settings-pane"
           >
+            <PageHeader title={t("settings.cat_general")} description={t("settings.page_desc_general")} />
             <section className="settings-section">
               <h3>{t("settings.preferences_heading")}</h3>
               <label className="settings-toggle-row">
@@ -341,6 +451,7 @@ export function SettingsPanel({
             hidden={category !== "performance"}
             className="settings-pane"
           >
+            <PageHeader title={t("performance.heading")} description={t("settings.page_desc_performance")} />
             <PerformanceSection onError={setError} readDecodeDevices={readDecodeDevices} />
           </div>
 
@@ -352,6 +463,7 @@ export function SettingsPanel({
               hidden={category !== "project"}
               className="settings-pane"
             >
+              <PageHeader title={t("settings.cat_project")} description={t("settings.page_desc_project")} />
               <p className="settings-blurb">{t("settings.project_scope_blurb")}</p>
               {compositionReadOnly && (
                 <p className="settings-toggle-hint" data-testid="composition-read-only-hint">
@@ -394,6 +506,7 @@ export function SettingsPanel({
             hidden={category !== "keyboard"}
             className="settings-pane"
           >
+            <PageHeader title={t("settings.cat_keyboard")} description={t("settings.page_desc_keyboard")} />
             <section className="settings-section">
               <p className="settings-blurb">{t("settings.keybindings_blurb")}</p>
               <KeybindingPanel
@@ -411,6 +524,7 @@ export function SettingsPanel({
             hidden={category !== "speech"}
             className="settings-pane"
           >
+            <PageHeader title={t("settings.cat_speech")} description={t("settings.page_desc_speech")} />
             <SpeechSection onError={setError} />
           </div>
 
@@ -421,6 +535,7 @@ export function SettingsPanel({
             hidden={category !== "vlm"}
             className="settings-pane"
           >
+            <PageHeader title={t("settings.cat_vlm")} description={t("settings.page_desc_vlm")} />
             <VlmSection onError={setError} />
           </div>
 
@@ -431,11 +546,23 @@ export function SettingsPanel({
             hidden={category !== "agent"}
             className="settings-pane"
           >
+            <PageHeader title={t("settings.cat_agent")} description={t("settings.page_desc_agent")} />
             <AgentSection />
           </div>
         </div>
       </div>
     </AppDialog>
+  );
+}
+
+/// The title and one-line summary each page opens with. Part of the page's text,
+/// so a search for its words finds the page (settingsSearch.ts).
+function PageHeader({ title, description }: { title: string; description: string }) {
+  return (
+    <header className="settings-page-header">
+      <h3 className="settings-page-title">{title}</h3>
+      <p className="settings-page-desc">{description}</p>
+    </header>
   );
 }
 
