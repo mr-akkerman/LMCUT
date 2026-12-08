@@ -164,8 +164,10 @@ shortcut on every update, and the app stamps it back at launch (ADR 0163).
 
 Unit tests and manifest checks do not cover the installed-app path. When the
 updater changes, build two versions with `package:mac:notarized`, passing
-`-c.publish.host=127.0.0.1:<port> -c.publish.protocol=http` to both and
-`-c.extraMetadata.version=<higher>` to the second. On that port, serve the
+`-c.publish.host=127.0.0.1:<port> -c.publish.protocol=http` to both. Build the
+second after a temporary `npm run version:release -- <higher>` (revert it
+afterwards): the packaged skill bundle must carry the app's version, so
+`-c.extraMetadata.version` alone fails the pack-time check. On that port, serve the
 second build's `release/` files the way GitHub does for a custom host:
 `/api/v3/repos/<owner>/<repo>/releases/latest` answers `{"tag_name":
 "v<higher>"}`, `/<owner>/<repo>/releases.atom` lists that tag, and
