@@ -1224,8 +1224,7 @@ export class CompositionNode {
             sourcePath: rs.target!,
             codec: m?.codec ?? null,
             pixFmt: m?.pix_fmt ?? null,
-            width: m?.width ?? null,
-            height: m?.height ?? null,
+            ...codedSize(m),
             // Always true here: the resolver only returns engine "ffmpeg" +
             // status "ok" when the ffmpeg component is loaded (see
             // `resolveDecodeEngine`'s "ffmpeg" and "auto" branches).
@@ -1333,8 +1332,7 @@ export class CompositionNode {
             sourcePath: rs.target!,
             codec: m?.codec ?? null,
             pixFmt: m?.pix_fmt ?? null,
-            width: m?.width ?? null,
-            height: m?.height ?? null,
+            ...codedSize(m),
             componentAvailable: true,
           }
         : {}),
@@ -1452,6 +1450,7 @@ export class CompositionNode {
     const srcTUs = contentAtUs(params, layerLocalUs);
 
     const media = this.host.mediaById(params.media_id);
+    clip.sprite.setRotation(media?.rotation ?? 0);
 
     // Upload the current frame BEFORE adjusting transforms so the
     // sprite's natural size reflects the real texture dimensions.
@@ -1858,4 +1857,13 @@ export class CompositionNode {
     ref.sprite.sprite.zIndex = z;
   }
 
+}
+
+/// The decoder's frame size: `MediaSummary` width/height are the displayed
+/// size, which a quarter turn swaps.
+function codedSize(m: MediaSummary | undefined): { width: number | null; height: number | null } {
+  const quarter = m?.rotation === 90 || m?.rotation === 270;
+  return quarter
+    ? { width: m?.height ?? null, height: m?.width ?? null }
+    : { width: m?.width ?? null, height: m?.height ?? null };
 }

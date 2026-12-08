@@ -287,6 +287,7 @@ mod tests {
             metadata: MediaMetadata {
                 duration_us: Some(10_000_000),
                 video: Some(VideoStreamMeta {
+                    rotation: None,
                     width: 1920,
                     height: 1080,
                     fps_num: 30,

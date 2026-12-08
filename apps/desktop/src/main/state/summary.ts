@@ -7,6 +7,7 @@ import { positionView, type PositionAnimation } from '../../shared/position'
 import { mediaPictureKey, parseMediaRef } from '../../shared/motifs/mediaProp'
 // apps/desktop/src/main/state/summary.ts
 import type { Animated, Composition, Effect, Link, Layer, LayerParams, Marker, MarkerAnchor, MediaItem, Outline, Project, Rational, Rgba, RoleMixSettings, Shadow, TextAlign, TextAnimPreset, Track, TransitionKind, Uuid, VAlign } from './model'
+import { videoDisplaySize } from './model'
 import type { HistoryStatus } from './history'
 import type { MediaFiles } from './poolFiles'
 import { hasSourceWindow } from './mutations/helpers'
@@ -472,11 +473,12 @@ export function buildProjectSummary(
     const audio = m.metadata.audio as Record<string, unknown> | null | undefined
     const f = files(m)
     const source = f.source
+    const shown = videoDisplaySize(m.metadata.video)
     return {
       id: m.id, label: mediaLabel(m), path: m.path_abs, kind: m.kind, duration_us: m.metadata.duration_us,
       start_pts_us: m.metadata.start_pts_us ?? null,
       container_duration_us: m.metadata.container_duration_us ?? null,
-      width: (video?.width as number | undefined) ?? null, height: (video?.height as number | undefined) ?? null,
+      width: shown?.width ?? null, height: shown?.height ?? null, rotation: (video?.rotation as number | undefined) ?? 0,
       size_bytes: m.file_size, available: source === 'present', ...(source === 'changed' ? { changed: true } : {}),
       content_hash: /^[a-f0-9]{64}$/i.test(m.file_hash_blake3) ? m.file_hash_blake3 : null,
       decode_route: routeForSummary(m.decode_route, f),

@@ -3,7 +3,7 @@ import { createActor } from './actor'
 import { blankProject } from './model'
 import { seededGen } from './ids'
 import { mediaItemTemplate } from './mutations/media'
-import { recoverInterruptedImports } from './importRecovery'
+import { backfillVideoRotation, recoverInterruptedImports } from './importRecovery'
 import type { HybridDeps } from './hybrids'
 
 function setup() {
@@ -78,4 +78,35 @@ it('does not resume the copy of a source that no longer holds the item bytes', a
   await recoverInterruptedImports(deps, vi.fn(), holds)
   expect(holds).toHaveBeenCalledWith(expect.objectContaining({ id: pending.id }))
   expect(copy).not.toHaveBeenCalled()
+})
+
+function videoSetup(rotation?: number) {
+  const idGen = seededGen()
+  const project = blankProject(idGen, 'rotation')
+  const base = mediaItemTemplate(idGen(), 'Video', 1_000_000, false)
+  const video = { width: 1920, height: 1080, ...(rotation === undefined ? {} : { rotation }) }
+  const item = { ...base, path_abs: '/source/phone.mov', metadata: { ...base.metadata, video } }
+  project.media_pool = { [item.id]: item }
+  const actor = createActor({ initial: project, idGen })
+  const probe = vi.fn(async () => JSON.stringify({ ...item, metadata: { ...item.metadata, video: { ...video, rotation: 90 } } }))
+  const deps: HybridDeps = { actor, compute: { probeMedia: probe, hashMediaSource: vi.fn(), parseSubtitles: vi.fn(), synthesizeSpeechCompute: vi.fn() },
+    enqueueDerivatives: vi.fn(), enqueueWorkspaceCopy: vi.fn(), workspaceDir: () => '/workspace', importGeneration: () => 0,
+    readFile: vi.fn(), statPath: () => ({ kind: 'file', readable: true }), snapshotComposition: () => ({ width: 16, height: 16, duration_us: 0 }) }
+  return { deps, item, probe }
+}
+
+it('reads the rotation of video probed before rotation was stored, once', async () => {
+  const { deps, item, probe } = videoSetup()
+  await backfillVideoRotation(deps, vi.fn())
+  expect(probe).toHaveBeenCalledExactlyOnceWith('/source/phone.mov')
+  expect(deps.actor.snapshot().media_pool[item.id].metadata.video?.rotation).toBe(90)
+  await backfillVideoRotation(deps, vi.fn())
+  expect(probe).toHaveBeenCalledOnce()
+})
+
+it('leaves video whose rotation is already known unprobed', async () => {
+  const { deps, item, probe } = videoSetup(0)
+  await backfillVideoRotation(deps, vi.fn())
+  expect(probe).not.toHaveBeenCalled()
+  expect(deps.actor.snapshot().media_pool[item.id].metadata.video?.rotation).toBe(0)
 })

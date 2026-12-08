@@ -99,6 +99,24 @@ pub struct VideoStreamMeta {
     pub color_primaries: Option<String>,
     #[serde(default)]
     pub color_transfer: Option<String>,
+    /// Clockwise degrees (0, 90, 180 or 270) to turn decoded frames by for
+    /// display: the container's display matrix, as phones and many cameras
+    /// write for portrait video. `width`/`height` stay the coded size, which is
+    /// what every decoder produces; `display_size` gives the size as seen.
+    /// `None` on media probed before LMCut read it, so a reopened project can
+    /// tell "upright" (`Some(0)`) from "not known yet".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<u16>,
+}
+
+impl VideoStreamMeta {
+    /// Width and height as the picture is shown, after `rotation`.
+    pub fn display_size(&self) -> (u32, u32) {
+        match self.rotation {
+            Some(90 | 270) => (self.height, self.width),
+            _ => (self.width, self.height),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

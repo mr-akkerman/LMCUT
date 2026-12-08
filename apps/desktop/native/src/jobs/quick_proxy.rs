@@ -125,6 +125,10 @@ async fn run_fast_transcode(cache: &CacheLayout, media: &MediaItem, tmp: &Path) 
         if hw {
             hwaccel::push_hwaccel_args(cmd);
         }
+        // Decoded frames keep the coded orientation on every path, and the
+        // compositor turns them by the media's rotation; a proxy ffmpeg had
+        // turned upright would be turned twice.
+        cmd.arg("-noautorotate");
         cmd.arg("-i").arg(&input).args([
             "-vf",
             &scale_filter,
@@ -201,6 +205,7 @@ mod tests {
             metadata: MediaMetadata {
                 duration_us: Some(10_000_000),
                 video: Some(VideoStreamMeta {
+                    rotation: None,
                     width,
                     height,
                     fps_num,

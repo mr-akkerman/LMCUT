@@ -40,7 +40,7 @@ export interface ExportProjectSnapshot {
   /// `media_id → MediaSummary` slim copy. Worker reads dimensions
   /// for fallback positioning math; the full MediaSummary is too
   /// large to copy. Only `width` / `height` are needed.
-  mediaDims: Record<string, { width: number | null; height: number | null }>;
+  mediaDims: Record<string, { width: number | null; height: number | null; rotation?: number }>;
   /// `media_id → video stream start PTS` in microseconds. Source windows are
   /// normalized to content time; export decoders add this offset when seeking
   /// packets and subtract it when storing decoded frames.

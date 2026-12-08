@@ -361,10 +361,11 @@ pub async fn get_filmstrip_tile(
     )
     .await
     .map_err(|e| format!("extract filmstrip tile: {e:#}"))?;
-    let (width_px, height_px) = match args.item.metadata.video.as_ref() {
-        Some(v) if v.height > 0 => {
-            let w =
-                (v.width as u64 * filmstrip::FILMSTRIP_TILE_HEIGHT as u64 / v.height as u64) as u32;
+    // The tile is an ffmpeg still, which comes out turned upright, so its
+    // aspect is the displayed one.
+    let (width_px, height_px) = match args.item.metadata.video.as_ref().map(|v| v.display_size()) {
+        Some((width, height)) if height > 0 => {
+            let w = (width as u64 * filmstrip::FILMSTRIP_TILE_HEIGHT as u64 / height as u64) as u32;
             (w & !1, filmstrip::FILMSTRIP_TILE_HEIGHT)
         }
         _ => (0, filmstrip::FILMSTRIP_TILE_HEIGHT),

@@ -46,7 +46,7 @@ import { applyDeleteTrack, applyMoveTrack, applyRenameTrack } from './mutations/
 import { applyAddEffect, applyUpdateEffect, applyMoveEffect, applyRemoveEffect, type EffectPatch } from './mutations/effects'
 import { applyAddTransition, applyRemoveTransition, applyUpdateTransition, type TransitionBounce } from './mutations/transitions'
 import { videoClipParams, audioParams, imageOverlayParams, mediaExtent, applySeparateAudio, mediaItemTemplate,
-  applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, referencingLayers,
+  applySetMediaDerivatives, applySetMediaWorkspacePaths, applySetMediaHash, applySetMediaRotation, referencingLayers,
   type MediaDerivativesPatch, type WorkspacePaths } from './mutations/media'
 import type { MediaItem } from './model'
 import { applyParamsPatch, applyUpdateLayerParams, applyUpdateLayerParamTrack, type LayerParamsPatch } from './mutations/params'
@@ -871,6 +871,15 @@ export function createActor(opts: ActorOptions): ActorHandle {
     history.replaceMediaPoolEverywhere(nextPool)
     broadcastUnrecorded('Updated media hash', current())
   }
+  // ── set_media_rotation — UNRECORDED. Backfills the display rotation of
+  //    video probed before rotation was read; durable across undo like the
+  //    hash. ──
+  function setMediaRotation(id: Uuid, rotation: number): void {
+    if (![0, 90, 180, 270].includes(rotation)) throw new CommandFailure({ error: 'InvalidArgument', field: 'rotation', detail: `rotation must be 0, 90, 180 or 270, not ${rotation}` })
+    const nextPool = applySetMediaRotation(current().media_pool, id, rotation) // throws MediaNotFound
+    history.replaceMediaPoolEverywhere(nextPool)
+    broadcastUnrecorded('Updated media rotation', current())
+  }
   // ── remove_media — HYBRID. MediaNotFound → MediaInUse
   //    (when referenced && !force) → unused path (validate probe BEFORE broadcast,
   //    durable, 1 broadcast id) | force-cascade (applyDeleteLayer per referencing
@@ -1619,6 +1628,7 @@ export function createActor(opts: ActorOptions): ActorHandle {
         case 'set_media_derivatives': setMediaDerivatives(a.media as Uuid, a.patch as MediaDerivativesPatch); return { ok: true, value: null }
         case 'set_media_workspace_paths': setMediaWorkspacePaths(a.media as Uuid, a.paths as WorkspacePaths); return { ok: true, value: null }
         case 'set_media_hash': setMediaHash(a.media as Uuid, a.file_hash_blake3 as string); return { ok: true, value: null }
+        case 'set_media_rotation': setMediaRotation(a.media as Uuid, a.rotation as number); return { ok: true, value: null }
         case 'remove_media': removeMedia(a.media as Uuid, (a.force as boolean) ?? false); return { ok: true, value: null }
         case 'set_role_gain': setRoleGain(a.role as string, parseNum(a.gain_db, 'gain_db')); return { ok: true, value: null }
         case 'update_role_flags': updateRoleFlags(a.role as string, a.patch as RoleFlagsPatch); return { ok: true, value: null }

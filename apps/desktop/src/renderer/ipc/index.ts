@@ -279,8 +279,12 @@ export interface MediaSummary {
   start_pts_us?: number | null;
   /// Raw ffprobe duration before subtracting any start offset, for diagnostics.
   container_duration_us?: number | null;
+  /// Displayed size: the coded size with `rotation` applied.
   width: number | null;
   height: number | null;
+  /// Clockwise quarter turn (0/90/180/270) the decoded frames need to show
+  /// upright. Decoders hand frames over in coded orientation. Absent = 0.
+  rotation?: number;
   size_bytes: number;
   /// Verified content identity. Null while the initial hash is pending.
   content_hash?: string | null;

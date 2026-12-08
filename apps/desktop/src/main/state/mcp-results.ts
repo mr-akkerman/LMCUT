@@ -19,7 +19,7 @@
 // only reports the difference.
 import type { Composition, Layer, Project, Uuid } from './model'
 import { stitchIdOf } from './mutations/stitch'
-import { eachLayer } from './model'
+import { eachLayer, videoDisplaySize } from './model'
 import type { HistoryOpRef, HistoryStatus } from './history'
 import { sortKeys } from './canonical'
 import { compositionSettings, localKeyTimes, mcpSettings } from './resource-views'
@@ -166,7 +166,7 @@ export function mediaRecord(p: Project, id: Uuid): MediaRecord | null {
   return {
     media_id: m.id, kind: m.kind, label: m.label, path: m.path_abs,
     duration_us: m.metadata.duration_us ?? null,
-    width: m.metadata.video?.width ?? null, height: m.metadata.video?.height ?? null,
+    width: videoDisplaySize(m.metadata.video)?.width ?? null, height: videoDisplaySize(m.metadata.video)?.height ?? null,
     has_audio: m.kind === 'Audio' || m.metadata.audio != null,
   }
 }

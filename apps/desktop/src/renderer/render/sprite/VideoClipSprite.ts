@@ -9,7 +9,7 @@
 //
 // See docs/render.md (video-clip layers).
 
-import { type Container, ImageSource, Sprite, Texture } from "pixi.js";
+import { type Container, ImageSource, Rectangle, Sprite, Texture, groupD8 } from "pixi.js";
 
 import { type BrowserConvertibleFrame, decodedDims } from "../decoder/decodedFrame";
 import { STAGE, stageAdd, stageNow } from "../perf/stageTimers";
@@ -18,6 +18,18 @@ import type { StageableSprite } from "./StageableSprite";
 export interface VideoClipSpriteInit {
   layerId: string;
   mediaId: string;
+}
+
+/// Pixi's groupD8 code that shows a coded frame turned clockwise by
+/// `rotation` degrees. Pixi's own S (2) turns the picture counter-clockwise,
+/// so a clockwise quarter turn is N (6).
+export function upright(rotation: number): number {
+  switch (rotation) {
+    case 90: return groupD8.N;
+    case 180: return groupD8.W;
+    case 270: return groupD8.S;
+    default: return groupD8.E;
+  }
 }
 
 export class VideoClipSprite implements StageableSprite {
@@ -40,11 +52,28 @@ export class VideoClipSprite implements StageableSprite {
   /// preview bitmap or a soon-evicted export VideoFrame can be released
   /// immediately after.
   private currentFrame: BrowserConvertibleFrame | null = null;
+  /// Clockwise turn the media's container asks for (`MediaSummary.rotation`).
+  /// Every decoder hands frames over in coded orientation, so the sprite
+  /// shows them through a rotated view of the bound texture.
+  private rotation = 0;
+  /// The rotated view last built and the texture it looks at. A view shares
+  /// its base's source, so destroying it never touches the base.
+  private view: { base: Texture; width: number; height: number; rotation: number; texture: Texture } | null = null;
+  /// The texture last bound, before any rotated view (snapshot or external).
+  private bound: Texture | null = null;
 
   constructor(init: VideoClipSpriteInit) {
     this.layerId = init.layerId;
     this.mediaId = init.mediaId;
     this.sprite = new Sprite(Texture.EMPTY);
+  }
+
+  /// Follows the media's rotation; a probe that lands after the sprite was
+  /// built (rotation backfilled for older media) turns the next frame.
+  setRotation(rotation: number): void {
+    if (rotation === this.rotation) return;
+    this.rotation = rotation;
+    if (this.bound) this.show(this.bound);
   }
 
   get displayObject(): Container {
@@ -82,7 +111,45 @@ export class VideoClipSprite implements StageableSprite {
   /// through the clip's full lifecycle.
   bindExternalTexture(texture: Texture): void {
     this.currentFrame = null;
-    if (this.sprite.texture !== texture) this.sprite.texture = texture;
+    this.show(texture);
+  }
+
+  /// Binds `base` to the sprite, through a rotated view when the media has a
+  /// quarter or half turn. The view's frame is the coded rectangle and its
+  /// `orig` the displayed one, so `texture.orig` (which placement and the
+  /// gizmo read) is the upright size.
+  private show(base: Texture): void {
+    this.bound = base;
+    let shown = base;
+    const turn = upright(this.rotation);
+    if (turn !== groupD8.E) {
+      const { width, height } = base.source;
+      const v = this.view;
+      if (v && v.base === base && v.width === width && v.height === height && v.rotation === this.rotation) {
+        shown = v.texture;
+      } else {
+        const quarter = this.rotation === 90 || this.rotation === 270;
+        shown = new Texture({
+          source: base.source,
+          frame: new Rectangle(0, 0, width, height),
+          orig: quarter ? new Rectangle(0, 0, height, width) : new Rectangle(0, 0, width, height),
+          rotate: turn,
+        });
+        this.dropView();
+        this.view = { base, width, height, rotation: this.rotation, texture: shown };
+      }
+    } else {
+      this.dropView();
+    }
+    if (this.sprite.texture !== shown) this.sprite.texture = shown;
+  }
+
+  private dropView(): void {
+    if (!this.view) return;
+    const old = this.view.texture;
+    this.view = null;
+    if (this.sprite.texture === old) this.sprite.texture = Texture.EMPTY;
+    old.destroy(false);
   }
 
   /// The unified snapshot path: draw the borrowed frame into the sprite-owned
@@ -152,9 +219,7 @@ export class VideoClipSprite implements StageableSprite {
     this.source.update();
     // A prior bindExternalTexture may have swapped the sprite's texture out;
     // re-point it at the snapshot texture so 8-bit frames become visible again.
-    if (this.texture && this.sprite.texture !== this.texture) {
-      this.sprite.texture = this.texture;
-    }
+    this.show(this.texture);
   }
 
   /// Build (or rebuild on a dims change) the ImageSource + Texture
@@ -173,7 +238,7 @@ export class VideoClipSprite implements StageableSprite {
     const oldTexture = this.texture;
     this.source = new ImageSource({ resource, width, height });
     this.texture = new Texture({ source: this.source });
-    this.sprite.texture = this.texture;
+    this.show(this.texture);
     if (oldTexture) {
       try {
         oldTexture.destroy(true);
@@ -192,6 +257,9 @@ export class VideoClipSprite implements StageableSprite {
 
   dispose(): void {
     this.currentFrame = null;
+    this.view?.texture.destroy(false);
+    this.view = null;
+    this.bound = null;
     this.sprite.destroy({ children: true });
     if (this.texture) {
       try {

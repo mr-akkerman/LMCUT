@@ -7,7 +7,7 @@
 //! the atomicity helpers at the bottom of this file (`cached_ok`,
 //! `claim_temp`, `promote_temp`).
 
-pub const FULL_PROXY_FORMAT_VERSION: u32 = 7;
+pub const FULL_PROXY_FORMAT_VERSION: u32 = 8;
 pub mod disk_lru;
 mod session;
 pub use session::Session;
@@ -312,11 +312,11 @@ impl CacheLayout {
     /// Fast preview-first proxy for a hashed media file. The `q4` segment is
     /// the recipe version — bump it whenever the quick-proxy ffmpeg args
     /// change, so stale cached proxies are regenerated rather than reused.
-    /// Current recipe: 720p cap, short scrub GOP (docs/preview.md §Proxies), and source color
+    /// Current recipe: 720p cap, short scrub GOP (docs/preview.md §Proxies), source color
     /// tags asserted with the mp4 `colr` atom written so proxy decodes aren't
-    /// misread as bt709/limited.
+    /// misread as bt709/limited, and the coded orientation kept (no autorotate).
     pub fn quick_proxy(&self, hash: &str) -> PathBuf {
-        self.proxies_dir().join(format!("{hash}.quick-q4.mp4"))
+        self.proxies_dir().join(format!("{hash}.quick-q5.mp4"))
     }
 
     /// Per-media thumbnail directory; individual thumbnails sit inside as
@@ -833,11 +833,11 @@ mod tests {
         let layout = CacheLayout::new(tmp.path().to_path_buf());
         assert_eq!(
             layout.proxy("abc"),
-            tmp.path().join("proxies").join("abc.full-p7.mp4"),
+            tmp.path().join("proxies").join("abc.full-p8.mp4"),
         );
         assert_eq!(
             layout.quick_proxy("abc"),
-            tmp.path().join("proxies").join("abc.quick-q4.mp4"),
+            tmp.path().join("proxies").join("abc.quick-q5.mp4"),
         );
         assert_eq!(
             layout.thumbnail("abc", 5),

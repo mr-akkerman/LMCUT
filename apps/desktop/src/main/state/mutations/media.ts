@@ -4,7 +4,7 @@ import type { IdGen } from '../ids'
 import { CommandFailure } from '../errors'
 import { defaultTransform } from './add'
 import { pruneEmptiedTrack, requireLayer } from './helpers'
-import { eachLayer } from '../model'
+import { eachLayer, videoDisplaySize } from '../model'
 
 type Extent = { width: number; height: number }
 
@@ -132,6 +132,18 @@ export function applySetMediaHash(pool: Record<string, MediaItem>, id: Uuid, has
   return { ...pool, [id]: { ...item, file_hash_blake3: hash } }
 }
 
+/** Set the display rotation probed for a video item that was imported before
+ *  rotation was read. UNRECORDED, like the sibling setters: a fact about the
+ *  file, not an edit. MediaNotFound if absent; an item without a video
+ *  stream is left as it is. */
+export function applySetMediaRotation(pool: Record<string, MediaItem>, id: Uuid, rotation: number): Record<string, MediaItem> {
+  const item = pool[id]
+  if (!item) throw new CommandFailure({ error: 'MediaNotFound', media: id })
+  const video = item.metadata.video
+  if (!video) return pool
+  return { ...pool, [id]: { ...item, metadata: { ...item.metadata, video: { ...video, rotation } } } }
+}
+
 /** Layer ids referencing this media, in composition-then-track-then-layer
  *  order, across EVERY composition — a Group's clip pins its media too.
  *  VideoClip/Audio/ImageOverlay only. */
@@ -179,8 +191,7 @@ export function applySeparateAudio(p: Project, idGen: IdGen, layerId: Uuid): Uui
   return newId
 }
 
-/** Probed source pixels, never proxy dimensions. */
+/** Probed source pixels as displayed (rotation applied), never proxy dimensions. */
 export function mediaExtent(item: MediaItem | undefined): { width: number; height: number } | undefined {
-  const video = item?.metadata.video as { width?: number; height?: number } | null | undefined
-  return video?.width && video.height ? { width: video.width, height: video.height } : undefined
+  return videoDisplaySize(item?.metadata.video)
 }

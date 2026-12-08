@@ -330,6 +330,44 @@ struct RawDisposition {
     attached_pic: u8,
 }
 
+/// One entry of a stream's `side_data_list`. Only the display matrix's
+/// `rotation` is read: ffprobe reports it counter-clockwise, in degrees.
+#[derive(Deserialize, Default)]
+struct RawSideData {
+    side_data_type: Option<String>,
+    rotation: Option<f64>,
+}
+
+/// Stream tags. `rotate` (clockwise degrees) is how older muxers and
+/// ffprobe builds expressed the display matrix.
+#[derive(Deserialize, Default)]
+struct RawStreamTags {
+    rotate: Option<String>,
+}
+
+/// Clockwise display rotation, normalised to 0/90/180/270. The display
+/// matrix wins over the legacy tag. A matrix that is not a quarter turn (a
+/// skew, or a flip ffprobe folds into the angle) reads as upright rather than
+/// as a guess.
+fn display_rotation(side_data: &[RawSideData], tags: &RawStreamTags) -> u16 {
+    let clockwise = side_data
+        .iter()
+        .find(|d| d.side_data_type.as_deref() == Some("Display Matrix"))
+        .and_then(|d| d.rotation)
+        .map(|ccw| -ccw)
+        .or_else(|| {
+            tags.rotate
+                .as_deref()
+                .and_then(|r| r.trim().parse::<f64>().ok())
+        });
+    let Some(degrees) = clockwise else { return 0 };
+    let quarter = (degrees / 90.0).round();
+    if (degrees - quarter * 90.0).abs() > 0.5 {
+        return 0;
+    }
+    (quarter as i64).rem_euclid(4) as u16 * 90
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "codec_type", rename_all = "lowercase")]
 enum RawStream {
@@ -348,6 +386,10 @@ enum RawStream {
         color_transfer: Option<String>,
         #[serde(default)]
         disposition: RawDisposition,
+        #[serde(default)]
+        side_data_list: Vec<RawSideData>,
+        #[serde(default)]
+        tags: Box<RawStreamTags>,
     },
     Audio {
         sample_rate: Option<String>,
@@ -444,6 +486,8 @@ impl RawProbe {
                     color_primaries,
                     color_transfer,
                     disposition: _,
+                    side_data_list,
+                    tags,
                 } if video.is_none() => {
                     consider_extent(start_time.as_deref(), duration.as_deref());
                     let start_pts_us = start_time.as_deref().and_then(duration_seconds_to_us);
@@ -461,6 +505,7 @@ impl RawProbe {
                         color_range: clean_color(color_range),
                         color_primaries: clean_color(color_primaries),
                         color_transfer: clean_color(color_transfer),
+                        rotation: Some(display_rotation(&side_data_list, &tags)),
                     });
                 }
                 RawStream::Audio {
@@ -660,6 +705,7 @@ mod tests {
         let with_video = MediaMetadata {
             duration_us: Some(1_000_000),
             video: Some(VideoStreamMeta {
+                rotation: None,
                 width: 1920,
                 height: 1080,
                 fps_num: 30,
@@ -1192,5 +1238,56 @@ mod tests {
         assert!((max_keyframe_gap_secs(&dense, 12.0).unwrap() - 0.2).abs() < 1e-9);
         // Sparse / unsorted: reports the LARGEST consecutive gap (~6 s).
         assert!((max_keyframe_gap_secs(&[6.0, 0.0], 12.0).unwrap() - 6.0).abs() < 1e-9);
+    }
+
+    fn rotation_of(stream: &str) -> (Option<u16>, (u32, u32)) {
+        let json = format!(
+            r#"{{"streams":[{{"codec_type":"video","width":3840,"height":2160,{stream}}}]}}"#
+        );
+        let video = serde_json::from_str::<RawProbe>(&json)
+            .unwrap()
+            .into_metadata()
+            .video
+            .unwrap();
+        (video.rotation, video.display_size())
+    }
+
+    /// ffprobe 8 output for a portrait phone clip: the display matrix turns
+    /// the coded landscape frame a quarter turn, reported counter-clockwise.
+    #[test]
+    fn display_matrix_turns_a_portrait_clip_upright() {
+        let matrix = |ccw: i32| {
+            format!(
+                r#""side_data_list":[{{"side_data_type":"Display Matrix","displaymatrix":"\n00000000: 0 65536 0\n","rotation":{ccw}}}]"#
+            )
+        };
+        assert_eq!(rotation_of(&matrix(-90)), (Some(90), (2160, 3840)));
+        assert_eq!(rotation_of(&matrix(90)), (Some(270), (2160, 3840)));
+        assert_eq!(rotation_of(&matrix(-180)), (Some(180), (3840, 2160)));
+        assert_eq!(rotation_of(&matrix(180)), (Some(180), (3840, 2160)));
+    }
+
+    #[test]
+    fn legacy_rotate_tag_and_upright_streams() {
+        assert_eq!(
+            rotation_of(r#""tags":{"rotate":"90"}"#),
+            (Some(90), (2160, 3840))
+        );
+        assert_eq!(
+            rotation_of(r#""tags":{"rotate":"-90"}"#),
+            (Some(270), (2160, 3840))
+        );
+        // An upright stream records that it is upright, so a reopened project
+        // can tell it from media probed before rotation was read.
+        assert_eq!(
+            rotation_of(r#""codec_name":"h264""#),
+            (Some(0), (3840, 2160))
+        );
+        // Not a quarter turn: shown as coded rather than guessed at.
+        let skew = r#""side_data_list":[{"side_data_type":"Display Matrix","rotation":-45}]"#;
+        assert_eq!(rotation_of(skew), (Some(0), (3840, 2160)));
+        // Other side data is not a rotation.
+        let other = r#""side_data_list":[{"side_data_type":"Stereo 3D"}]"#;
+        assert_eq!(rotation_of(other), (Some(0), (3840, 2160)));
     }
 }

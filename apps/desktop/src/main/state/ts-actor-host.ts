@@ -27,7 +27,7 @@ import { PUBLICATION_BASE_ARG, type ProjectVersion, type ProjectPublication, typ
 import { createPublicationAnswers } from './publicationAnswers'
 import { BRIEF_REVERT_CHANNEL, BRIEF_REVERT_CHECK_CHANNEL, BRIEF_REVIEW_SCOPE_CHANNEL, REVIEW_CHANGED_EVENT, type ReviewActivityArgs, type ReviewActivityView, type ReviewActionArgs, type ReviewActionResult, type ReviewChangedPayload, type ReviewVersion, type ReviewView, type ReviewViewArgs, type ReviewViewUnchanged } from '../../shared/review'
 import { runHybrid, type ComputeNapi, type HybridDeps } from './hybrids'
-import { recoverInterruptedImports } from './importRecovery'
+import { backfillVideoRotation, recoverInterruptedImports } from './importRecovery'
 import { captureImportSession, createMediaImporter, type MediaImporter } from './mediaImport'
 import { createPoolFiles, type PoolFiles, type PoolFilesFs } from './poolFiles'
 import { MotifCatalog, type Manifest } from '../../shared/motifs/catalog'
@@ -354,6 +354,10 @@ export function createTsActorHost(deps: TsActorHostDeps): TsActorHost {
       deps.emitLog?.({ level: 'error', category: { kind: 'Import' }, source: { kind: 'System' },
         message: `Import recovery failed: ${String(error)}`, details: { media_id: mediaId } })
     }, async (item) => (await poolFiles.settle(item)) === 'present').catch(error => { console.warn('[media] import recovery stopped', error) })
+    void backfillVideoRotation(hybridDeps, (mediaId, error) => {
+      deps.emitLog?.({ level: 'warn', category: { kind: 'Import' }, source: { kind: 'System' },
+        message: `Could not read the video's rotation: ${String(error)}`, details: { media_id: mediaId } })
+    }).catch(error => { console.warn('[media] rotation backfill stopped', error) })
   }
   // Open-time relink self-heal: content identity comes from the same BLAKE3
   // napi the import hash pass uses; the report lands as a status-log row.

@@ -1730,6 +1730,17 @@ describe('media-pool mutations dispatch', () => {
     expect(a.snapshot().media_pool[MID].file_hash_blake3).toBe('realhash-abc')
     expect(a.dispatch('set_media_hash', { media: '00000000-0000-0000-0000-0000000000ff', file_hash_blake3: 'x' }).ok).toBe(false)
   })
+  it('set_media_rotation: stores the probed turn on the video (unrecorded); refuses a turn that is not a quarter', () => {
+    const a = actorWithMedia()
+    const item = a.snapshot().media_pool[MID]
+    a.dispatch('add_media_item', { media: { ...item, id: '00000000-0000-0000-0000-0000000000ab', metadata: { ...item.metadata, video: { width: 1920, height: 1080 } } } })
+    const id = '00000000-0000-0000-0000-0000000000ab'
+    expect(a.dispatch('set_media_rotation', { media: id, rotation: 270 }).ok).toBe(true)
+    expect(a.snapshot().media_pool[id].metadata.video?.rotation).toBe(270)
+    const bad = a.dispatch('set_media_rotation', { media: id, rotation: 45 })
+    expect(!bad.ok && bad.error.error).toBe('InvalidArgument')
+    expect(a.dispatch('set_media_rotation', { media: '00000000-0000-0000-0000-0000000000ff', rotation: 90 }).ok).toBe(false)
+  })
   it('metadata.modified_at takes the commit timestamp on a recorded edit, and an unrecorded write leaves it', () => {
     const a = actorWithMedia()
     const born = a.snapshot().metadata.modified_at
@@ -2707,6 +2718,15 @@ describe('the first clip sets the canvas', () => {
     expect([tr.scale_x, tr.scale_y]).toEqual([{ mode: 'Static', value: 1 }, { mode: 'Static', value: 1 }])
     expect(tr.position).toEqual({ mode: 'XY', x: { mode: 'Static', value: 540 }, y: { mode: 'Static', value: 960 } })
     value(t.actor.command('project_undo', {}))
+    expect(t.canvas()).toEqual({ width: 1080, height: 1920 })
+  })
+
+  it('a phone clip stored on its side gives the canvas its upright frame', () => {
+    const t = withClips()
+    const turned = t.actor.snapshot().media_pool[LANDSCAPE]
+    t.actor.dispatch('add_media_item', { media: { ...turned, id: '00000000-0000-0000-0000-0000000000a3',
+      metadata: { ...turned.metadata, video: { width: 1920, height: 1080, rotation: 90 } } } })
+    value(t.actor.command('add_media_layer', { trackId: t.track, tStartUs: 0, mediaId: '00000000-0000-0000-0000-0000000000a3' }))
     expect(t.canvas()).toEqual({ width: 1080, height: 1920 })
   })
 

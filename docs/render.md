@@ -318,6 +318,24 @@ runs inside `TextSprite`'s `appliedSig` gate, so an unchanged box costs no
 re-measure; the winning probe's `TextStyle` is kept so the measurement cache
 hits. `GizmoProbe.textFitOf` exposes the result.
 
+### Rotated sources
+
+A phone records a portrait clip as landscape pixels plus a display matrix
+that tells players to turn it. The probe reads the matrix (or the legacy
+`rotate` tag) into `metadata.video.rotation`, a clockwise quarter turn; the
+stored `width`/`height` stay the coded size. Everything that places or sizes
+the clip (`mediaExtent`, `MediaSummary.width/height`, the first-clip canvas
+match) uses the upright size.
+
+Every decoder hands frames over in coded orientation: WebCodecs, the native
+lanes, and the proxies, which are transcoded with `-noautorotate` for that
+reason. `VideoClipSprite` turns them by binding a groupD8-rotated view of the
+frame's texture, so the turn costs nothing per frame and the snapshot and
+ingest paths share it. Still images cut by the ffmpeg CLI (thumbnails,
+filmstrip tiles, frames for agents) come out upright, because the CLI applies
+the matrix itself. Media imported before rotation was read gets it backfilled
+once when the project opens (`backfillVideoRotation`).
+
 ### Frame upload: the snapshot rule
 
 **Never bind a raw `VideoFrame` to a Pixi texture.** Pixi's WebGPU upload

@@ -217,7 +217,20 @@ export interface RoleMixSettings { gain_db: number; muted: boolean; solo: boolea
 export interface MediaVideoMetadata {
   width?: number; height?: number; fps_num?: number; fps_den?: number
   codec?: string; pix_fmt?: string; start_pts_us?: TimeUs | null
-  nb_frames?: number | null; [k: string]: unknown
+  nb_frames?: number | null
+  /** Clockwise quarter turn the container asks players to apply (0, 90, 180,
+   *  270). `width`/`height` stay the coded size; absent on media probed before
+   *  rotation was read. */
+  rotation?: number
+  [k: string]: unknown
+}
+
+/** Size the picture shows at once its rotation is applied: a quarter turn
+ *  swaps the coded width and height. */
+export function videoDisplaySize(video: MediaVideoMetadata | null | undefined): { width: number; height: number } | undefined {
+  if (!video?.width || !video.height) return undefined
+  const quarter = video.rotation === 90 || video.rotation === 270
+  return quarter ? { width: video.height, height: video.width } : { width: video.width, height: video.height }
 }
 export interface MediaAudioMetadata {
   sample_rate?: number; channels?: number; codec?: string

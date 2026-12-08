@@ -48,3 +48,30 @@ export async function recoverInterruptedImports(
     }
   }
 }
+
+/** Read the display rotation of video imported before probes reported it.
+ * Without it a phone's portrait clip previews and exports on its side. Each
+ * item is probed once: the answer, 0 included, is stored on the item. */
+export async function backfillVideoRotation(
+  deps: Pick<MediaImportDeps, 'actor' | 'compute' | 'statPath' | 'importGeneration' | 'workspaceDir'>,
+  report: (mediaId: string, error: unknown) => void,
+): Promise<void> {
+  const assertCurrent = captureImportSession(deps)
+  const items = Object.values(deps.actor.snapshot().media_pool)
+    .filter(item => item.metadata.video != null && item.metadata.video.rotation === undefined)
+  for (const item of items) {
+    assertCurrent()
+    try {
+      const facts = deps.statPath(item.path_abs)
+      if (!facts || facts.kind !== 'file' || !facts.readable) continue
+      const probed = JSON.parse(await deps.compute.probeMedia(item.path_abs)) as MediaItem
+      assertCurrent()
+      const current = deps.actor.snapshot().media_pool[item.id]
+      if (!current || current.path_abs !== item.path_abs || current.metadata.video?.rotation !== undefined) continue
+      deps.actor.dispatch('set_media_rotation', { media: item.id, rotation: probed.metadata.video?.rotation ?? 0 })
+    } catch (error) {
+      assertCurrent()
+      report(item.id, error)
+    }
+  }
+}

@@ -261,6 +261,7 @@ async function runExport(req: Extract<ExportRequest, { type: "start" }>) {
         duration_us: null,
         width: d.width,
         height: d.height,
+        rotation: d.rotation ?? 0,
         start_pts_us: req.project.mediaStartPtsUs[mediaId] ?? null,
         video_start_pts_us: req.project.mediaStartPtsUs[mediaId] ?? null,
         size_bytes: 0,
