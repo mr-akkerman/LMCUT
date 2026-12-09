@@ -1,9 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import fs from 'node:fs';
-import path from 'node:path';
 import { launchApp, invokeCmd } from './helpers/driver';
 import type { AppSettings } from '../../src/shared/app-settings';
-import { PLAYBACK_CALIBRATION, playbackCalibrationRecommendation } from '../../src/shared/playback-calibration';
 import { DEFAULT_RESOURCE_POLICY } from '../../src/shared/resource-policy';
 
 async function openPerformance(page: Page) {
@@ -15,11 +12,8 @@ async function openPerformance(page: Page) {
   await expect(pane.getByTestId('performance-cache-usage')).toBeVisible();
   if (process.platform === 'linux') {
     await expect(pane.getByRole('button', { name: 'Hardware diagnostics', exact: true })).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toHaveCount(0);
-  } else {
-    await expect(pane.getByRole('heading', { name: 'Test this computer (experimental)', exact: true })).toBeVisible();
-    await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toBeVisible();
   }
+  await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toHaveCount(0);
   await expect(pane.locator('.settings-section').getByRole('heading').first()).toHaveText('This computer');
   return pane;
 }
@@ -84,36 +78,6 @@ test('native resource admission is shared, rejects excess and releases on render
   } finally { await app.close(); }
 });
 
-test('saving a test is separate from applying, restoring defaults retains it, and clearing is explicit', async ({}, testInfo) => {
-  const { app, page } = await launchApp();
-  try {
-    const read = () => invokeCmd<AppSettings>(page, 'app_settings_get');
-    const before = (await read()).performance;
-    const profile = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({
-      count, status: count <= 5 ? 'pass' : 'slow', reasons: [],
-    })))!;
-    await invokeCmd(page, 'app_settings_set', { patch: { performance_test_recommendation: profile } });
-    expect((await read()).performance).toEqual(before);
-    const pane = await openPerformance(page);
-    await expect(pane.getByTestId('performance-test-record')).toContainText('5 videos passed');
-    await pane.getByRole('button', { name: 'Apply test profile', exact: true }).click();
-    await expect.poll(async () => (await read()).performance_policy?.decode).toBe('tested');
-    expect((await read()).performance?.preview_gpu_sessions).toBe(5);
-    expect((await read()).performance?.preview_gpu_pixel_area).toBe(5 * 3840 * 2160);
-    const record = (await read()).performance_test_profile;
-    await pane.getByRole('button', { name: 'Restore defaults', exact: true }).click();
-    await expect.poll(async () => (await read()).performance_policy?.decode).toBe('baseline');
-    expect((await read()).performance_test_profile).toEqual(record);
-    await page.reload();
-    await openPerformance(page);
-    await expect(pane.getByTestId('performance-test-record')).toContainText('5 videos passed');
-    await pane.getByRole('button', { name: 'Clear test record', exact: true }).click();
-    await expect.poll(async () => (await read()).performance_test_profile).toBeNull();
-    await expect(pane.getByRole('button', { name: 'Apply test profile', exact: true })).toHaveCount(0);
-    await page.screenshot({ path: testInfo.outputPath('performance-test.png'), animations: 'disabled' });
-  } finally { await app.close(); }
-});
-
 test('legacy cache values do not become an application memory limit', async () => {
   const { app, page } = await launchApp();
   try {
@@ -126,47 +90,6 @@ test('legacy cache values do not become an application memory limit', async () =
     await expect.poll(async () => (await read()).resource_policy?.memory_mib).toBe(4096);
     expect((await read()).performance).toEqual(before);
   } finally { await app.close(); }
-});
-
-test('benchmark cancellation and completion never silently modify budgets @serial @matrix', async () => {
-  test.skip(process.platform !== 'win32', 'D3D11VA prototype');
-  test.setTimeout(960_000);
-  const { app, page } = await launchApp();
-  try {
-    const pane = await openPerformance(page);
-    const read = () => invokeCmd<AppSettings>(page, 'app_settings_get');
-    // Hosted Windows has 16 GiB RAM: its automatic work allowance is only
-    // ~2.2 GiB, below the fixed eight-stream calibration reservation (~4.1 GiB).
-    // Explicitly admit this isolated workload; production must still reject
-    // it under an insufficient user budget (covered separately below).
-    await invokeCmd(page, 'app_settings_set', { patch: { resource_policy: { memory_mib: 16384 } } });
-    const budgets = async () => {
-      const settings = await read();
-      return { performance: settings.performance, resource_policy: settings.resource_policy };
-    };
-    const before = await budgets();
-    const status = () => page.evaluate(() => window.api.performanceCalibration.status());
-    const cache = path.join(await app.evaluate(({ app }) => app.getPath('userData')), 'data', 'cache', 'performance-calibration');
-    expect(fs.existsSync(path.join(cache, 'h264-4k60.mp4'))).toBe(false);
-    await pane.getByRole('button', { name: 'Run benchmark', exact: true }).click();
-    await expect.poll(async () => (await status()).running).toBe(true);
-    await pane.getByRole('button', { name: 'Cancel test', exact: true }).click();
-    await expect.poll(async () => (await status()).running).toBe(false);
-    expect(await budgets()).toEqual(before);
-    await pane.getByRole('button', { name: 'Run benchmark', exact: true }).click();
-    await expect.poll(async () => (await status()).running, { timeout: 900_000, intervals: [1000] }).toBe(false);
-    const manifest = JSON.parse(fs.readFileSync(path.join(cache, 'manifest.json'), 'utf8'));
-    expect(manifest).toMatchObject({ version: 1, codec: 'h264', width: 3840, height: 2160, fps: 60, durationUs: 20_000_000 });
-    expect(fs.statSync(path.join(cache, 'h264-4k60.mp4')).size).toBe(manifest.bytes);
-    expect(fs.readdirSync(cache).filter(name => name.startsWith('.prepare-'))).toEqual([]);
-    expect(await budgets()).toEqual(before);
-    const report = (await status()).report;
-    if (report?.state === 'complete' && report.recommendation) {
-      await pane.getByRole('button', { name: 'Save recommendation', exact: true }).click();
-      await expect.poll(async () => (await read()).performance_test_profile?.calibration).toEqual(report.recommendation);
-      expect(await budgets()).toEqual(before);
-    }
-  } finally { await page.evaluate(() => window.api.performanceCalibration.cancel()).catch(() => {}); await app.close(); }
 });
 
 test('benchmark rejects insufficient capacity without changing resource budgets', async () => {

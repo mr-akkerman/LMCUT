@@ -46,7 +46,7 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-it('omits the unsupported Windows benchmark on Linux without hiding resource controls', async () => {
+it('shows resource controls on Linux, with no benchmark', async () => {
   info.mockResolvedValue({ total_memory_mib: 32768, hardware: { platform: 'linux', devices: [], render_device_id: null,
     inventory_reason: null, chromium: { compositing: 'enabled', video_decode: 'enabled', video_encode: 'disabled_software' },
     acceleration: untestedAcceleration() } });
@@ -135,8 +135,8 @@ it('shows diagnostics as read-only details and restores default values without c
   expect(screen.getByRole('heading', { name: 'Resource usage details' })).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Resource usage details' })).toBeNull();
   expect(screen.getByTestId('performance-cache-usage').closest('[hidden]')).toBeNull();
-  expect(screen.getByRole('heading', { name: 'Test this computer (experimental)' })).toBeDefined();
-  expect(screen.queryByRole('button', { name: 'Test this computer (experimental)' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Test this computer (experimental)' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run benchmark' })).toBeNull();
   expect(store.get()).toEqual(before);
   expect(screen.getAllByRole('textbox')).toHaveLength(2);
   expect(screen.getByRole('combobox', { name: 'Processing effort' })).toBeDefined();
