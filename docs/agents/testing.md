@@ -223,7 +223,5 @@ in CI: `apps/desktop/bench/results/`, `determinism-artifacts/`, `test-results/`,
 - `docs/decode-bench.md` — the decode-strategy benchmark.
 - `docs/playback-perf.md` — the multi-track preview playback benchmark (harness,
   flags, validity rules).
-- `docs/performance-settings.md` § Computer test — the experimental Windows
-  H.264 4K/60 calibration.
 - `docs/platform-codecs.md` — platform capability evidence, hosted-CI limits,
   and where remaining hardware verification is tracked.

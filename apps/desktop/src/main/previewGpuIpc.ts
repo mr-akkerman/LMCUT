@@ -1,4 +1,3 @@
-// The editor and isolated calibration host install the same GPU transport IPC.
 import { BrowserWindow, ipcMain } from 'electron'
 import type { NativeDecode } from '@lmcut/native-decode'
 import { openPreviewGpu, requestFrameAtPreviewGpu, consumeAckPreviewGpu, closePreviewGpu, takeTimingsPreviewGpu, hwBudget } from './previewGpu'

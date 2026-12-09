@@ -1,5 +1,4 @@
 import { MIB, PERFORMANCE_DEFAULTS, readPerformanceSettings, type PerformanceSettings } from './performance-settings';
-import type { CalibrationRecommendation } from './playback-calibration';
 import type { HardwareDiagnostics } from './hardware-diagnostics';
 
 /** User-owned budgets. Individual caches and decoder allocation are derived. */
@@ -56,21 +55,19 @@ export function budgetsFromPerformance(value: unknown): PerformanceBudgets {
   };
 }
 
-export function resolvePerformanceBudgets(budgets: PerformanceBudgets, calibration: CalibrationRecommendation | null = null): PerformanceSettings {
+export function resolvePerformanceBudgets(budgets: PerformanceBudgets): PerformanceSettings {
   if (!readPerformanceBudgets(budgets)) throw new Error('Invalid performance budgets');
   // Shipping retention priorities, 32:16:5:1. Assign rounding remainder to
   // video so the cache targets sum exactly to the budget. These are explicit
   // allocation priorities, not benchmark findings.
   const cache = Object.fromEntries(CACHE_KEYS.map(key => [key, Math.floor(budgets.cache_mib * CACHE_WEIGHTS[key] / 54)])) as Record<keyof typeof CACHE_WEIGHTS, number>;
   cache.frame_ring_mib += budgets.cache_mib - CACHE_KEYS.reduce((sum, key) => sum + cache[key], 0);
-  const sessions = calibration?.maximum.preview_gpu_sessions ?? PERFORMANCE_DEFAULTS.preview_gpu_sessions;
-  const area = calibration?.maximum.preview_gpu_pixel_area ?? PERFORMANCE_DEFAULTS.preview_gpu_pixel_area;
   return Object.freeze({
     ...PERFORMANCE_DEFAULTS, ...cache,
     gpu_buffer_mib: budgets.gpu_buffer_mib,
     preview_gpu_pool_slots: PREVIEW_BUFFER_FRAMES,
-    preview_gpu_sessions: sessions,
-    preview_gpu_pixel_area: Math.min(area, Math.floor(budgets.gpu_buffer_mib * MIB / (4 * PREVIEW_BUFFER_FRAMES))),
+    preview_gpu_sessions: PERFORMANCE_DEFAULTS.preview_gpu_sessions,
+    preview_gpu_pixel_area: Math.min(PERFORMANCE_DEFAULTS.preview_gpu_pixel_area, Math.floor(budgets.gpu_buffer_mib * MIB / (4 * PREVIEW_BUFFER_FRAMES))),
     // Three transport lanes retain up to two sets of dimensions per lane.
     motif_gpu_sessions: PERFORMANCE_DEFAULTS.motif_gpu_sessions,
     motif_gpu_mib: Math.min(PERFORMANCE_DEFAULTS.motif_gpu_mib, budgets.gpu_buffer_mib),

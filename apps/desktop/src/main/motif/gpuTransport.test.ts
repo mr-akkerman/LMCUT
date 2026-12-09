@@ -136,7 +136,7 @@ describe('Motif GPU leases', () => {
     expect(buffers.snapshot().used_bytes).toBe(0);
   });
   it('borrows unused video memory in budget mode while legacy mode retains its own cap', async () => {
-    hydratePerformanceSettings({ gpu_buffer_mib: 256, motif_gpu_mib: 16 }, null, true)
+    hydratePerformanceSettings({ gpu_buffer_mib: 256, motif_gpu_mib: 16 }, true)
     const { owner, buffers, transport } = fixture()
     const frame = await texture(transport.read(owner, 'borrowed', 4096, 2048, 1))
     expect(buffers.snapshot().motif_bytes).toBe(64 * MIB) // slot and staging
@@ -561,7 +561,7 @@ describe('Motif GPU leases', () => {
   })
 
   it('a frame over the texture limit takes the utility lane for that read alone, before any pool', async () => {
-    hydratePerformanceSettings({ gpu_buffer_mib: 8192 }, null, true)
+    hydratePerformanceSettings({ gpu_buffer_mib: 8192 }, true)
     const { owner, create, transport } = fixture()
     // An upload pool counts its staging texture: 4096 × 4097 × 4 × 2 is just over 128 MiB.
     expect(await transport.read(owner, 'big', 4096, 4097, 1)).toEqual({ kind: 'unavailable', reason: 'read', generation: 0 })

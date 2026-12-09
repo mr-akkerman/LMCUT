@@ -8,7 +8,6 @@ import { expect, it } from 'vitest';
 const exceptions = new Set([
   'render/sprite/TextSprite.ts',
   'render/motifs/newDraftSource.ts',
-  'calibration.html',
   'public/render-play.html',
 ]);
 

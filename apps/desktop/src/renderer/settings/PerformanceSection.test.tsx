@@ -41,8 +41,7 @@ beforeEach(async () => {
   useAppSettingsStore.getState().hydrate(store.get());
   mocks.set.mockImplementation(async patch => store.apply(patch));
   info.mockResolvedValue({ total_memory_mib: 32768, gpu_buffers: { used_bytes: 0, limit_bytes: 416 * 1024 * 1024, preview_bytes: 0, motif_bytes: 0 } });
-  Object.defineProperty(window, 'api', { configurable: true, value: { performanceResources: { info },
-    performanceCalibration: { status: vi.fn().mockResolvedValue({ available: true, running: false, report: null }) } } });
+  Object.defineProperty(window, 'api', { configurable: true, value: { performanceResources: { info } } });
 });
 afterEach(cleanup);
 

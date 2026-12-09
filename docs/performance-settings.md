@@ -31,7 +31,7 @@ derives the `ResourceAllocation`; `null` fields are automatic.
   re-measured when a Workspace opens ([ADR 0150](adr/0150-temporary-cache-space-follows-disk-size.md)).
 
 Restore defaults returns intent to automatic and resets legacy preview
-preferences; saved test evidence, decode engine and playback resolution are
+preferences; decode engine and playback resolution are
 kept. Opening Settings writes nothing. Failed edits stay visibly unsaved with
 Retry; telemetry failure never blocks editing.
 
@@ -158,46 +158,10 @@ preview budget is 5 sessions and 3 × 3840 × 2160 coded pixels
 Automatic legacy budgets: cache = RAM/8 within 512 MiB and the 1728 MiB
 baseline (scaled above 32 GiB RAM); GPU transport = dedicated VRAM/8, else
 416 MiB. These are heuristics, not measured optima. The shared-texture limit
-covers transport textures only, not total VRAM.
-
-## Computer test (experimental, Windows)
-
-**Settings → Performance → Test this computer** measures simultaneous H.264
-4K/60 playback in an isolated Electron calibration host that builds scenes in
-memory and reuses the production decode, GPU IPC, `Compositor` and
-`PlaybackEngine` (no project, import or derivative jobs). macOS reports it
-unavailable (`platform`); Linux hides it unless a saved profile exists.
-
-- Protocol v1 (`shared/playback-calibration.ts`): always runs counts 1–8 in
-  order; nothing (hardware, history, user budgets, earlier cells) selects a
-  start or skips a cell. Per cell: start at 2 s, 1.5 s warm-up, 8 s sample,
-  4×2 layout in a 3840×2160/60 fps composition on a 1280×720 canvas.
-  Thresholds (≤ 2 % dropped+late, ≤ 100 ms longest hold) are experimental.
-- Decoder identity comes from each session's D3D11 device; missing identity,
-  device change, software fallback or a broken pipeline invalidates the cell.
-- The parent reserves the run's full working set in the authority before
-  launch; insufficient capacity rejects the whole run. A 6-minute watchdog
-  bounds it; app exit cancels it.
-- Recommendation: the contiguous passing prefix sets `maximum`
-  (`preview_gpu_sessions`, `preview_gpu_pixel_area`); only `maximum` is applied.
-  All-slow yields a one-video *conservative* result, not a pass; invalid or
-  missing cells yield none.
-- **Save recommendation** stores the profile (recommendation, current cache
-  budget, machine id, app version, protocol). **Apply test profile** applies it
-  as throughput guards; it is disabled when machine/build/protocol differ.
-  Restore defaults keeps the profile; **Clear test record** deletes it. A test
-  never certifies other codecs, macOS/Linux or whole-app memory.
-- Reference media is generated on first use with the bundled FFmpeg into the
-  app cache (`performance-calibration/`) and reused only when recipe, FFmpeg
-  hash, size and SHA-256 match. Run reports go to the OS temp directory under
-  `lmcut-performance-calibration/run-*`.
-
-Developer runner (from `apps/desktop`, after `napi:build:decode` and
-`build:e2e`): `npm run bench:calibration:reference`, then
-`npm run bench:calibration:controlled [-- --plan-only]`. Reports land in
-`.scratch/performance-calibration/controlled-<timestamp>/`; the CLI never
-applies settings. Past observations:
-[calibration observations](notes/performance-calibration-observations-2026-10-05.md).
+covers transport textures only, not total VRAM. Settings files from builds that
+had the playback test may still carry `performance_test_profile`,
+`performance_calibration`, `performance_calibration_tier` and
+`performance_policy.decode`; they are read and dropped.
 
 ## Hardware view and diagnostics
 

@@ -28,9 +28,6 @@ Paths are under `apps/desktop/`.
 | Child processes | `native/src/ffmpeg/`, `speech/`, `vlm/`, `native/reaper/` | ffmpeg/ffprobe via `ffmpeg-sidecar`; local speech (whisper.cpp, FunASR) and VLM engines as sidecars; on macOS and Linux the `lmcut-reaper` that ends ffmpeg children after the app ([ADR 0155](adr/0155-an-ffmpeg-child-never-outlives-the-app.md)). |
 | `lmcut-mcp` shim | `src/cli/` | Stdio MCP server that bridges agent clients to the app's HTTP endpoint ([mcp.md](mcp.md#transport--deployment)). |
 
-`src/main/calibration-host.ts` is a Windows-only developer prototype, selected
-by `--lmcut-calibration` and built only into E2E builds.
-
 ## Principles
 
 ### 1. Single writer

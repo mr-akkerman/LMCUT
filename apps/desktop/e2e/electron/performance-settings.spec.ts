@@ -91,22 +91,3 @@ test('legacy cache values do not become an application memory limit', async () =
     expect((await read()).performance).toEqual(before);
   } finally { await app.close(); }
 });
-
-test('benchmark rejects insufficient capacity without changing resource budgets', async () => {
-  test.skip(process.platform !== 'win32', 'D3D11VA prototype');
-  const { app, page } = await launchApp();
-  try {
-    await invokeCmd(page, 'app_settings_set', { patch: { resource_policy: { memory_mib: 1024 } } });
-    const before = await invokeCmd<AppSettings>(page, 'app_settings_get');
-    const error = await page.evaluate(async () => {
-      try { await window.api.performanceCalibration.start(); return null; }
-      catch (error) { return String(error); }
-    });
-    expect(error).toContain('resource-capacity-exceeded');
-    expect(await page.evaluate(() => window.api.performanceCalibration.status()))
-      .toMatchObject({ running: false, report: { state: 'error', recommendation: null } });
-    const after = await invokeCmd<AppSettings>(page, 'app_settings_get');
-    expect(after.performance).toEqual(before.performance);
-    expect(after.resource_policy).toEqual(before.resource_policy);
-  } finally { await app.close(); }
-});

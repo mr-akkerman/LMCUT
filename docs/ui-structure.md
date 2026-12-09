@@ -797,7 +797,6 @@ In/Out там работают с отрезком ленты, и Copy range for
 | Performance Monitor | `main/windows.ts` (`perf-hud`) | `index.html?perfHud=1`, `render/PerfHUD.tsx` |
 | Render & Play | `main/windows.ts` | плеер готового экспорта 960×600, `public/render-play.html` |
 | Экранная пипетка | `main/screenPick.ts` | прозрачное окно на каждый дисплей, `screen-pick.html` |
-| Calibration | `main/calibration-host.ts` | dev-прототип, только с флагом `--lmcut-calibration` |
 | SVG raster (скрытое) | `main/svgRaster.ts` | растеризация импортированного SVG |
 | Motif capture (скрытое) | `main/motif/captureHost.ts` | захват кадров Motif |
 

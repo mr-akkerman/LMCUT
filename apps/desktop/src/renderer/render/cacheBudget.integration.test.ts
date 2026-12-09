@@ -9,7 +9,7 @@ afterEach(() => hydratePerformanceSettings(undefined));
 const frame = (w = 1920, h = 1080) => ({ width: w, height: h, close: vi.fn() }) as unknown as ImageBitmap;
 
 it('real video rings reclaim borrowed animation retention and both owners release their accounting', () => {
-  hydratePerformanceSettings(resolvePerformanceBudgets({ cache_mib: 512, gpu_buffer_mib: 416 }), null, true);
+  hydratePerformanceSettings(resolvePerformanceBudgets({ cache_mib: 512, gpu_buffer_mib: 416 }), true);
   const animation = new MotifFrameCache(), video = new FrameRing();
   try {
     for (let i = 0; i < 50; i++) animation.setFrame('animation', i, 1, frame());
@@ -24,7 +24,7 @@ it('real video rings reclaim borrowed animation retention and both owners releas
 });
 
 it('a pinned retired animation picture stays accounted until its final release', () => {
-  hydratePerformanceSettings(resolvePerformanceBudgets({ cache_mib: 512, gpu_buffer_mib: 416 }), null, true);
+  hydratePerformanceSettings(resolvePerformanceBudgets({ cache_mib: 512, gpu_buffer_mib: 416 }), true);
   const animation = new MotifFrameCache(), picture = frame();
   try {
     animation.setFrame('animation', 0, 1, picture);

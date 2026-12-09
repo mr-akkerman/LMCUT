@@ -18,7 +18,7 @@ goes where.
 - `playback-perf-findings-2026-07.md` — max smooth tracks per decode leg and the measured non-levers.
 - `preview-thread-split-2026-10-26.md` — moving decode or Pixi into a Worker does not help; the stall is in the GPU process.
 - `edit-latency-diagnosis-2026-10-13.md` — causes of the post-drag stall.
-- `performance-calibration-observations-2026-10-05.md` — why the computer test is fixed and stays experimental.
+- `performance-calibration-observations-2026-10-05.md` — why the computer test was fixed and experimental (the test is removed).
 - `export-webcodecs-tail-alignment-2026-07-23.md` — WebCodecs tail-frame alignment across platforms.
 - `motif-preview-progress-2026-10-05.md` — Motif preparation progress during playback.
 - `motif-live-store-2026-11-05.md` — playback with every captured Motif frame stored outside the lease; on the PNG host the utility lane is then the limit.

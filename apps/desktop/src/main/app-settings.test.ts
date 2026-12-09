@@ -5,7 +5,6 @@ import { createAppSettingsStore, type AppSettingsFs } from './app-settings'
 import { APP_SETTINGS_DEFAULTS } from '../shared/app-settings'
 import { LAYOUT_THEME_IDS } from '../shared/layout-theme'
 import { PERFORMANCE_DEFAULTS } from '../shared/performance-settings'
-import { playbackCalibrationRecommendation, PLAYBACK_CALIBRATION } from '../shared/playback-calibration'
 import { resolvePerformanceBudgets } from '../shared/performance-budgets'
 import { automaticPerformanceBudgets, DEFAULT_PERFORMANCE_POLICY } from '../shared/performance-policy'
 
@@ -138,65 +137,25 @@ describe('app-settings store', () => {
     expect(small.get().language).toBe('ru-RU')
   })
 
-  it('saves tests without changing runtime, restores a snapshot, and resets without deleting evidence', () => {
-    const { fs } = memFs()
-    const deps = { fs, path: PATH, dir: DIR, totalMemoryMiB: 32768, machineId: 'test-machine', appVersion: '1', now: () => '2026-01-01T00:00:00Z' }
-    const s = createAppSettingsStore(deps)
-    const recommendation = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({ count, status: count <= 5 ? 'pass' : 'slow', reasons: [] })))!
-    s.apply({ performance_policy: { cache_mib: 2304, gpu_buffer_mib: 768 } })
-    const before = s.get().performance
-    s.apply({ performance_test_recommendation: recommendation })
-    expect(s.get().performance).toEqual(before)
-    const record = s.get().performance_test_profile!
-    expect(record).toMatchObject({ machine_id: 'test-machine', app_version: '1', saved_at: deps.now(), budgets: { cache_mib: 2304 } })
-    s.apply({ performance_action: 'restore_tested' })
-    expect(s.get().performance_budget).toEqual(record.budgets)
-    expect(s.get().performance?.preview_gpu_pixel_area).toBe(recommendation.maximum.preview_gpu_pixel_area)
-    const active = s.get().performance
-    const slower = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({ count, status: count <= 2 ? 'pass' : 'slow', reasons: [] })))!
-    s.apply({ performance_test_recommendation: slower })
-    expect(s.get().performance).toEqual(active)
-    s.apply({ performance_action: 'restore_defaults' })
-    expect(s.get().performance).toEqual(PERFORMANCE_DEFAULTS)
-    expect(s.get().performance_policy).toEqual({ ...DEFAULT_PERFORMANCE_POLICY, ...automaticPerformanceBudgets(32768) })
-    expect(s.get().performance_test_profile?.calibration).toEqual(slower)
-    expect(createAppSettingsStore(deps).get()).toEqual(s.get())
-    s.apply({ performance_action: 'clear_test' })
-    expect(s.get().performance_test_profile).toBeNull()
-    expect(() => s.apply({ performance_action: 'restore_tested' })).toThrow('No compatible')
-  })
-
-  it('retains stale test evidence and manual budgets without applying stale throughput', () => {
-    const { fs } = memFs()
-    const deps = { fs, path: PATH, dir: DIR, machineId: 'machine-a', appVersion: '1' }
-    const s = createAppSettingsStore(deps)
-    const recommendation = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({ count, status: 'pass', reasons: [] })))!
-    s.apply({ performance_test_recommendation: recommendation })
-    s.apply({ performance_action: 'restore_tested' })
-    const moved = createAppSettingsStore({ ...deps, machineId: 'machine-b' })
-    expect(moved.get().performance_test_compatible).toBe(false)
-    expect(moved.get().performance_test_profile).toEqual(s.get().performance_test_profile)
-    expect(moved.get().performance_budget).toEqual(s.get().performance_budget)
-    expect(moved.get().performance?.preview_gpu_sessions).toBe(PERFORMANCE_DEFAULTS.preview_gpu_sessions)
-    expect(() => moved.apply({ performance_action: 'restore_tested' })).toThrow('No compatible')
-    moved.apply({ performance_policy: { gpu_buffer_mib: 2048 } })
-    expect(moved.get().performance_budget?.gpu_buffer_mib).toBe(2048)
-    moved.apply({ performance_test_recommendation: recommendation })
-    expect(moved.get().performance_policy?.decode).toBe('baseline')
-    expect(moved.get().performance?.preview_gpu_sessions).toBe(PERFORMANCE_DEFAULTS.preview_gpu_sessions)
-  })
-
-  it('does not trust an active test when its provenance is missing or corrupt', () => {
-    const { fs, files } = memFs()
-    const s = createAppSettingsStore({ fs, path: PATH, dir: DIR })
-    const recommendation = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({ count, status: 'pass', reasons: [] })))!
-    s.apply({ performance_test_recommendation: recommendation })
-    s.apply({ performance_action: 'restore_tested' })
-    const raw = JSON.parse(files.get(PATH)!)
-    files.set(PATH, JSON.stringify({ ...raw, performance_test_profile: { ...raw.performance_test_profile, saved_at: 'invalid' } }))
-    expect(s.get().performance_test_profile).toBeNull()
+  it('loads a file saved with a playback test record and drops the record', () => {
+    const legacy = {
+      performance_policy: { version: 1, cache_mib: 2304, gpu_buffer_mib: 768, decode: 'tested' },
+      performance_test_profile: { version: 1, protocol: 1, saved_at: '2026-01-01T00:00:00Z', machine_id: 'm', app_version: '1' },
+      performance_calibration: { conservative: false, reference: 'H.264 4K/60fps' },
+      performance_calibration_tier: 'maximum',
+    }
+    const { fs, files } = memFs({ [PATH]: JSON.stringify(legacy) })
+    const s = createAppSettingsStore({ fs, path: PATH, dir: DIR, totalMemoryMiB: 32768 })
+    const loaded = s.get() as unknown as Record<string, unknown>
+    expect(s.get().performance_policy).toEqual({ ...DEFAULT_PERFORMANCE_POLICY, cache_mib: 2304, gpu_buffer_mib: 768 })
     expect(s.get().performance?.preview_gpu_sessions).toBe(PERFORMANCE_DEFAULTS.preview_gpu_sessions)
-    expect(s.get().performance_budget).toEqual(raw.performance_budget)
+    for (const key of ['performance_test_profile', 'performance_test_compatible', 'performance_calibration', 'performance_calibration_tier']) {
+      expect(loaded).not.toHaveProperty(key)
+    }
+    s.apply({ language: 'ru-RU' })
+    const saved = JSON.parse(files.get(PATH)!)
+    expect(saved).not.toHaveProperty('performance_test_profile')
+    expect(saved.performance_policy).not.toHaveProperty('decode')
   })
 
   it('validates a policy atomically and publishes nothing when persistence fails', () => {
@@ -246,22 +205,6 @@ describe('app-settings store', () => {
     s.apply({ performance: { frame_ring_mib: 700 } })
     expect(s.get().performance_budget).toBeNull()
     expect(s.get().performance?.frame_ring_mib).toBe(700)
-  })
-  it('persists calibrated presets and applies only their two fields atomically', () => {
-    const s = store()
-    const profile = playbackCalibrationRecommendation(PLAYBACK_CALIBRATION.counts.map(count => ({
-      count, status: count <= 5 ? 'pass' : 'slow', reasons: [],
-    })))!
-    s.apply({ performance: { frame_ring_mib: 700, preview_gpu_pool_slots: 6 } })
-    s.apply({ performance_calibration: profile, performance_calibration_tier: 'standard', performance: profile.standard })
-    expect(s.get().performance_calibration).toEqual(profile)
-    expect(s.get().performance).toMatchObject({ ...profile.standard, frame_ring_mib: 700, preview_gpu_pool_slots: 6 })
-    expect(() => s.apply({ performance_calibration: { ...profile, maximum: { preview_gpu_sessions: 99, preview_gpu_pixel_area: 1 } },
-      performance: profile.less })).toThrow('Invalid calibration')
-    expect(s.get().performance?.preview_gpu_sessions).toBe(3)
-    s.apply({ performance_calibration: null, performance: null })
-    expect(s.get().performance_calibration).toBeNull()
-    expect(s.get().performance).toEqual(PERFORMANCE_DEFAULTS)
   })
   it('persists partial performance edits across writers, and resets only performance', () => {
     const { fs } = memFs()

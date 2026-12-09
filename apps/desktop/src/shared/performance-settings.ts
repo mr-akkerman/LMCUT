@@ -68,13 +68,10 @@ export function patchPerformanceSettings(current: unknown, patch: unknown): Perf
 // Each process has one read-only snapshot. Only app-settings bootstrap/commit
 // (main) and app-settings hydration (renderer) publish it; never persist here.
 let current = PERFORMANCE_DEFAULTS;
-let referenceFps: 30 | 60 = 30;
 let sharedResourceAllocation = false;
 export function sharedResourceAllocationEnabled(): boolean { return sharedResourceAllocation; }
 export function performanceSettings(): PerformanceSettings { return current; }
-export function previewGpuReferenceFps(): 30 | 60 { return referenceFps; }
-export function hydratePerformanceSettings(value: unknown, calibration?: import('./playback-calibration').CalibrationRecommendation | null, shareResources = false): void {
+export function hydratePerformanceSettings(value: unknown, shareResources = false): void {
   current = readPerformanceSettings(value);
-  referenceFps = calibration ? 60 : 30;
   sharedResourceAllocation = shareResources;
 }

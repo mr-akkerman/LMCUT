@@ -1,5 +1,5 @@
 import type { PreviewGpuBudgetSnapshot } from '../shared/ipc'
-import { MIB, PERFORMANCE_DEFAULTS, performanceSettings, previewGpuReferenceFps, type PerformanceSettings } from '../shared/performance-settings'
+import { MIB, PERFORMANCE_DEFAULTS, performanceSettings, type PerformanceSettings } from '../shared/performance-settings'
 import { createGpuBufferBudget, type GpuBufferBudget, type GpuBufferLease } from './gpuBufferBudget'
 
 export const PREVIEW_GPU_MAX_SESSIONS = PERFORMANCE_DEFAULTS.preview_gpu_sessions
@@ -78,7 +78,7 @@ export function createPreviewGpuBudget(getSettings: () => PerformanceSettings = 
         codedPixelArea: {
           used: usedCodedPixelArea,
           max: limits.preview_gpu_pixel_area,
-          calibratedFps: previewGpuReferenceFps(),
+          calibratedFps: 30,
         },
       }
     },

@@ -1,4 +1,3 @@
-// Select the isolated benchmark before loading editor state, jobs or single-instance logic.
 // First: `open-url` must be heard before anything else loads (pointerLinkInbox.ts).
 import './pointerLinkInbox'
 import { app, protocol } from 'electron'
@@ -11,13 +10,12 @@ protocol.registerSchemesAsPrivileged([
   MOTIF_SCHEME_ENTRY,
 ])
 
-if (process.argv.includes('--lmcut-calibration')) await import('./calibration-host')
 // One LMCut per profile (ADR 0163). Electron keys the lock on the userData
-// directory, so runs with their own --user-data-dir (e2e, calibration, bench)
-// stay independent. A second launch quits before it opens diagnostics, the
+// directory, so runs with their own --user-data-dir (e2e, bench) stay
+// independent. A second launch quits before it opens diagnostics, the
 // backend or the MCP host; the first instance raises its window on
 // 'second-instance' (index.ts).
-else if (!app.requestSingleInstanceLock()) app.quit()
+if (!app.requestSingleInstanceLock()) app.quit()
 else {
   // `lmcut://` links (pointerLinks.ts): Windows and Linux put a link that
   // launched the app in this process's argv; the router holds it until the

@@ -54,9 +54,7 @@ export const useAppSettingsStore = create<AppSettingsState & AppSettingsActions>
       applyLayoutTheme(next.layout_theme);
       hydrateResourceAllocation(next.resource_allocation);
       notifyResourceSettingsChanged();
-      hydratePerformanceSettings(next.performance,
-        !next.performance_policy || next.performance_policy.decode === 'tested' && next.performance_test_compatible
-          ? next.performance_calibration : null, !!next.performance_policy);
+      hydratePerformanceSettings(next.performance, !!next.performance_policy);
       cacheBudget.maintain();
       set({ settings: next, loaded: true });
     },

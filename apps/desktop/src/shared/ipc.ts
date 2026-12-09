@@ -191,14 +191,14 @@ export const HW_BUDGET_RESERVATION_MISMATCH = 'hw-budget-reservation-mismatch'
 /// Live preview-GPU admission snapshot. Main reserves a decoder session,
 /// coded width×height and shared buffer bytes before native open.
 ///
-/// `codedPixelArea` uses the shipping 30 fps reference or accepted 60 fps test. It is
+/// `codedPixelArea` uses the shipping 30 fps reference. It is
 /// deliberately NOT called pixel-rate: fps is not yet carried into admission,
 /// and multiplying this number by an assumed rate would overstate the model.
 /// `calibratedFps` makes that empirical boundary visible to diagnostics.
 export type PreviewGpuBudgetSnapshot = {
   currency: 'coded-pixel-area'
   sessions: { used: number; max: number }
-  codedPixelArea: { used: number; max: number; calibratedFps: 30 | 60 }
+  codedPixelArea: { used: number; max: number; calibratedFps: 30 }
   /// Live shared-pool VRAM across every OPEN session: Σ width×height×4 (RGBA8)
   /// × that session's slot count, from main's session records. Closed imports
   /// still held by Chromium remain in performanceResources.info's aggregate
@@ -416,11 +416,6 @@ export interface LmcutApi {
   performanceResources: {
     info(refresh?: boolean): Promise<import('./performance-budgets').PerformanceResourceInfo>;
     probe(): Promise<import('./hardware-diagnostics').HardwareAccelerationDiagnostics>;
-  }
-  performanceCalibration: {
-    status(): Promise<import('./playback-calibration').CalibrationSnapshot>
-    start(): Promise<import('./playback-calibration').CalibrationSnapshot>
-    cancel(): Promise<import('./playback-calibration').CalibrationSnapshot>
   }
   colorPick: import('./screenPick').ScreenPickApi
   /** The napi/Rust command dispatcher — one controlled channel for the whole

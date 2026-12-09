@@ -71,11 +71,6 @@ const api: LmcutApi = {
     info: refresh => ipcRenderer.invoke('performanceResources:info', refresh),
     probe: () => ipcRenderer.invoke('performanceResources:probe'),
   },
-  performanceCalibration: {
-    status: () => ipcRenderer.invoke('performanceCalibration:status'),
-    start: () => ipcRenderer.invoke('performanceCalibration:start'),
-    cancel: () => ipcRenderer.invoke('performanceCalibration:cancel'),
-  },
   colorPick: {
     start: request => ipcRenderer.invoke('colorpick:start', request),
     cancel: id => ipcRenderer.invoke('colorpick:cancel', id),

@@ -34,7 +34,6 @@ import { mediaMimeForExt } from './mediaMime.js'
 import { nodeAtomicWriteIo, writeFileAtomic } from './atomicWrite.js'
 import { VLM_ENDPOINT_KEY_TAG } from '../shared/vlm-config.js'
 import { registerMotifProtocol } from './motif/protocol.js'
-import { installPerformanceCalibration } from './performanceCalibration.js'
 import { MotifCapturer } from './motif/capture.js'
 import { loadMotifNative, type MotifMarkerReader, type MotifTextureReader } from './motif/native.js'
 import { resolveMotifTuning } from './motif/tuning.js'
@@ -620,16 +619,6 @@ app.whenReady().then(async () => {
     const probe = (require_('@lmcut/core') as { gpuHardwareInfo?: () => PerformanceGpuHardware }).gpuHardwareInfo
     performanceGpu = probe?.() ?? null
   } catch (error) { console.warn('[performance] GPU capacity unavailable:', error) }
-  // Machine/build provenance is local-only. A driver/device change invalidates
-  // the old test's applicability without deleting its report or manual budgets.
-  const gpuIdentity = await app.getGPUInfo('basic').then(info => {
-    const gpu = info as { gpuDevice?: unknown; auxAttributes?: { driverVendor?: unknown; driverVersion?: unknown } }
-    return { devices: gpu.gpuDevice, driverVendor: gpu.auxAttributes?.driverVendor, driverVersion: gpu.auxAttributes?.driverVersion }
-  }).catch(() => null)
-  const performanceMachineId = createHash('sha256').update(JSON.stringify({
-    platform: process.platform, arch: process.arch, cpu: os.cpus()[0]?.model,
-    memory: os.totalmem(), gpu: gpuIdentity, previewGpu: performanceGpu && { name: performanceGpu.name, memory: performanceGpu.dedicatedMemoryMib }, electron: process.versions.electron,
-  })).digest('hex')
   let updatePreferenceChanged = () => {}
   // Automatic temporary cache space follows the size of the open Workspace's
   // disk, whose Cache/ it governs; before one opens, the profile disk stands in.
@@ -644,7 +633,6 @@ app.whenReady().then(async () => {
     cores: os.availableParallelism(),
     diskMiB: () => cacheDiskMiB,
     gpuMemoryMiB: performanceGpu?.dedicatedMemoryMib,
-    machineId: performanceMachineId, appVersion: app.getVersion(),
     onCommitted: settings => {
       uiLanguage = settings.language
       updatePreferenceChanged()
@@ -652,9 +640,7 @@ app.whenReady().then(async () => {
       syncMainWindowMinimumSize()
       hydrateResourceAllocation(settings.resource_allocation)
       configureResources(settings.resource_allocation!)
-      hydratePerformanceSettings(settings.performance,
-      !settings.performance_policy || settings.performance_policy.decode === 'tested' && settings.performance_test_compatible
-        ? settings.performance_calibration : null, !!settings.performance_policy)
+      hydratePerformanceSettings(settings.performance, !!settings.performance_policy)
     },
   })
   const initialAppSettings = appSettings.get()
@@ -677,9 +663,7 @@ app.whenReady().then(async () => {
     prepare: owner => motifGpu?.close(owner),
     retire: (owner, id) => motifGpu?.closeExport(owner, id),
   })
-  hydratePerformanceSettings(initialAppSettings.performance,
-    !initialAppSettings.performance_policy || initialAppSettings.performance_policy.decode === 'tested' && initialAppSettings.performance_test_compatible
-      ? initialAppSettings.performance_calibration : null, !!initialAppSettings.performance_policy)
+  hydratePerformanceSettings(initialAppSettings.performance, !!initialAppSettings.performance_policy)
 
   // Speech-backend config store — persists <userData>/speech_config.json (NON-
   // secret: preferred engine + each local engine's binary/model/device/threads).
@@ -2142,7 +2126,6 @@ app.whenReady().then(async () => {
   // slot now backstops this with a finite timeout (Error-poke + skip) rather
   // than hanging, but the ack ordering still exists to avoid paying that cost.
   installPreviewGpuIpc(ndBackend, () => mainWindow)
-  installPerformanceCalibration(dataRoot.cacheDir)
   // Complete GPU identity initializes lazily when diagnostics are requested;
   // basic info on macOS can contain only a vendor ID before GPU startup.
   let graphicsInfo: Promise<ReturnType<typeof describePerformanceGraphics> | null> | undefined

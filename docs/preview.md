@@ -224,8 +224,7 @@ Export uses the same Automatic/Standard/Lite vocabulary through
 **Hardware admission (d3d11va).** Before allocating, main reserves a session
 slot (default 5), coded pixel area (default `3 × 3840 × 2160`) and pool bytes
 from the shared GPU buffer budget (`src/main/previewGpuBudget.ts`; settings in
-`performance-settings.ts`). The area limit is calibrated at 30 fps (60 once a
-computer-test calibration is applied). It does not model pixel rate. Five
+`performance-settings.ts`). The area limit is calibrated at 30 fps. It does not model pixel rate. Five
 1080p sessions fit; a fourth 4K session does not
 ([findings](notes/playback-perf-findings-2026-07.md#hardware-admission)). A
 refusal throws `hw-budget-exceeded`, and the clip spills to software with no

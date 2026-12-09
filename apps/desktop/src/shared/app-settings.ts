@@ -8,7 +8,7 @@ import type { PausePreset, PausePresetChange } from "./pause-presets";
 import { DEFAULT_LAYOUT_THEME, type LayoutTheme } from './layout-theme';
 import { DEFAULT_RESOURCE_POLICY, resolveResourcePolicy } from './resource-policy';
 import { PERFORMANCE_DEFAULTS, type PerformanceSettings } from "./performance-settings";
-import { DEFAULT_PERFORMANCE_POLICY, BASELINE_BUDGETS, type PerformancePolicy, type PerformancePolicyPatch, type PerformanceTestProfile } from './performance-policy';
+import { DEFAULT_PERFORMANCE_POLICY, BASELINE_BUDGETS, type PerformancePolicy, type PerformancePolicyPatch } from './performance-policy';
 
 export type DisplayMode = "AbRoll" | "AllTracks";
 
@@ -50,11 +50,6 @@ export interface AppSettings {
   performance_budget?: import('./performance-budgets').PerformanceBudgets | null;
   performance_policy?: PerformancePolicy | null;
   performance_automatic_budget?: import('./performance-budgets').PerformanceBudgets;
-  performance_test_profile?: PerformanceTestProfile | null;
-  /** Derived on this machine; never used as persisted authority. */
-  performance_test_compatible?: boolean;
-  performance_calibration?: import('./playback-calibration').CalibrationRecommendation | null;
-  performance_calibration_tier?: 'less' | 'standard' | 'maximum';
   pause_presets?: PausePreset[];
   display_mode: DisplayMode;
   /// Half-width of the symmetric playhead window in microseconds (default
@@ -165,10 +160,7 @@ export interface AppSettingsPatch {
   performance?: Partial<PerformanceSettings> | null;
   performance_budget?: Partial<import('./performance-budgets').PerformanceBudgets> | null;
   performance_policy?: PerformancePolicyPatch;
-  performance_action?: 'restore_defaults' | 'restore_auto' | 'restore_tested' | 'clear_test';
-  performance_test_recommendation?: import('./playback-calibration').CalibrationRecommendation;
-  performance_calibration?: import('./playback-calibration').CalibrationRecommendation | null;
-  performance_calibration_tier?: 'less' | 'standard' | 'maximum';
+  performance_action?: 'restore_defaults' | 'restore_auto';
   /** A single atomic library edit; never replace another window's whole list. */
   pause_preset_change?: PausePresetChange;
   display_mode?: DisplayMode;
@@ -208,10 +200,6 @@ export const APP_SETTINGS_DEFAULTS: AppSettings = {
   performance_budget: BASELINE_BUDGETS,
   performance_policy: DEFAULT_PERFORMANCE_POLICY,
   performance_automatic_budget: BASELINE_BUDGETS,
-  performance_test_profile: null,
-  performance_test_compatible: false,
-  performance_calibration: null,
-  performance_calibration_tier: 'standard',
   pause_presets: undefined,
   display_mode: "AbRoll",
   delta_window_us: 10_000_000,

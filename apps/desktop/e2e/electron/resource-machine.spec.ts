@@ -73,21 +73,14 @@ test('resource intent survives an application restart and defaults use the actua
     expect(high.resource_allocation).toEqual(resolveResourcePolicy(high.resource_policy!, host.memoryMiB, host.cores))
     expect(high.resource_allocation!.memory_mib).toBe(3072)
     expect(high.resource_allocation!.disk_cache_mib).toBe(1024)
-    const calibration = await page.evaluate(() => window.api.performanceCalibration.status())
     if (host.platform !== 'win32') {
-      expect(calibration).toMatchObject({ available: false, unavailableReason: 'platform', running: false })
       await page.locator('.startup-settings-toggle').click()
       await page.getByRole('tab', { name: 'Performance', exact: true }).click()
       const pane = page.locator('#settings-panel-performance')
       if (host.platform === 'linux') {
-        // Wait for hardware discovery before checking absence: the initial
-        // loading render has not yet selected the platform-specific controls.
+        // Wait for hardware discovery: the initial loading render has not
+        // yet selected the platform-specific controls.
         await expect(pane.getByRole('button', { name: 'Hardware diagnostics', exact: true })).toBeVisible()
-        await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toHaveCount(0)
-        await expect(pane.getByRole('heading', { name: 'Test this computer (experimental)', exact: true })).toHaveCount(0)
-      } else {
-        await expect(pane.getByRole('button', { name: 'Run benchmark', exact: true })).toBeDisabled()
-        await expect(pane.getByText('Testing currently requires Windows.', { exact: true })).toBeVisible()
       }
       const resources = await page.evaluate(() => window.api.performanceResources.info())
       // The pane describes the host by its processor and memory on every
@@ -103,7 +96,7 @@ test('resource intent survives an application restart and defaults use the actua
       }
       await page.screenshot({ path: testInfo.outputPath('platform-resource-settings.png'), animations: 'disabled' })
     }
-    await testInfo.attach('host-resource-allocation', { contentType: 'application/json', body: JSON.stringify({ host, initial: initial.resource_allocation, restored: restored.resource_allocation, high: high.resource_allocation, calibration }, null, 2) })
+    await testInfo.attach('host-resource-allocation', { contentType: 'application/json', body: JSON.stringify({ host, initial: initial.resource_allocation, restored: restored.resource_allocation, high: high.resource_allocation }, null, 2) })
   } finally { await app.close() }
 })
 
